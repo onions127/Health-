@@ -53,6 +53,8 @@ fun SkyTabs(
     /** A metric's page over the tab it was opened from (MD1–MD4), its range and picked day, and back. */
     metric: String? = null, range: String = "Month", onRange: (String) -> Unit = {}, selIdx: Int = Int.MAX_VALUE, onSelIdx: (Int) -> Unit = {}, onBack: () -> Unit = {},
     loadDay: suspend (String) -> com.jcwear.coach.domain.DayReadings.Day? = { null },
+    /** The Calendar sheet (MD1) and a past day opened from it, under its own sky (BD4). */
+    calendarOpen: Boolean = false, onCloseCalendar: () -> Unit = {}, onOpenDay: (Int) -> Unit = {}, pastIdx: Int? = null, onBackToToday: () -> Unit = {},
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
@@ -65,7 +67,7 @@ fun SkyTabs(
         while (true) { value = withContext(Dispatchers.IO) { skyHour(ctx) }; delay(60_000L - (System.currentTimeMillis() % 60_000L)) }
     }
     // the whole body's sky (BL1)
-    val body = remember(days) { TodayModels.bodyInputs(days) }
+    val body = remember(days, pastIdx) { if (pastIdx != null) TodayModels.bodyInputs(days, days[pastIdx].date) else TodayModels.bodyInputs(days) }
     val density = LocalDensity.current
     SkyHost(body, if (metric != null) metricScroll else when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; MainTab.TRENDS -> trendsScroll; else -> todayScroll }) { pageH ->
         val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
@@ -73,7 +75,9 @@ fun SkyTabs(
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val navH = maxOf(64.dp, 48.dp + gestureH)
         val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
-        if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack, loadDay)
+        if (metric == null && pastIdx != null) SkyTodayPage(days.subList(0, pastIdx + 1), body, null, null, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric,
+            lookingBackFrom = days.last().date, onBackToToday = onBackToToday)
+        else if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack, loadDay)
         else when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
             MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
@@ -81,5 +85,6 @@ fun SkyTabs(
             else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric)
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
+        if (calendarOpen) SkyCalendarSheet(days, look, navH, onOpenDay, onCloseCalendar)
     }
 }

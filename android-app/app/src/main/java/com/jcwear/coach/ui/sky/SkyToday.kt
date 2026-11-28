@@ -78,8 +78,10 @@ internal fun BoxScope.SkyTodayPage(
     days: List<DayMetrics>, body: com.jcwear.coach.domain.sky.BodyInputs, check: MorningCheck?, syncFailed: String?, hour: Double,
     scroll: ScrollState, frame: SkyFrame,
     onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
+    /** A past day opened from the Calendar (BD4): today's date, and the way back. */
+    lookingBackFrom: java.time.LocalDate? = null, onBackToToday: () -> Unit = {},
 ) {
-    val m = remember(days, check, syncFailed, (hour * 4).toInt()) { TodayModels.today(days, hour, check, syncFailed) }
+    val m = remember(days, check, syncFailed, (hour * 4).toInt(), lookingBackFrom) { TodayModels.today(days, hour, check, syncFailed, lookingBackFrom = lookingBackFrom) }
     var explain by remember { mutableStateOf(false) }
     val logger = LocalWeightLogger.current
     val density = LocalDensity.current
@@ -110,12 +112,13 @@ internal fun BoxScope.SkyTodayPage(
             }
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
                 m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> onWhy(); TodayModel.LipKind.CHECK -> onStartCheck() } } }
-                WeekStrip(m.week, look) { onOpenMetric("readiness") }
+                // BD4: a past day's week carries each day's sky
+                WeekStrip(m.week, look, lookingBackFrom?.let { _ -> (6 downTo 0).map { k -> com.jcwear.coach.domain.CalendarPage.glyph(days, days.last().date.minusDays(k.toLong())) } }) { onOpenMetric("readiness") }
                 Tiles(m, compact, look, onOpenMetric)
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp)) { logger?.open() }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday) { logger?.open() }
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -125,17 +128,17 @@ internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp
 
 @RequiresApi(29)
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, onLogWeight: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onLogWeight: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics { heading() }) {
             Text(m.date, style = SkyType.Title, color = look.skyInk.primary)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                if (!m.headerLine.startsWith("Day ")) { CheckMark(m.headerCheckDone, look.skyInk.primary); Spacer(Modifier.width(4.dp)) }
+                if (m.headerLine.startsWith("Morning check")) { CheckMark(m.headerCheckDone, look.skyInk.primary); Spacer(Modifier.width(4.dp)) }
                 Text(m.headerLine, style = SkyType.Label, color = look.skyInk.primary)
             }
         }
-        // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it
-        Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
+        // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it; a past day: back (BD4)
+        if (past) SkyButton("Back to today", onBackToToday) else Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
             .clickable(role = Role.Button, onClick = onLogWeight).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             ScaleIcon(look.buttonInk); Spacer(Modifier.width(6.dp))
             Text("Log weight", style = SkyType.BodyStrong, color = look.buttonInk)
@@ -180,16 +183,17 @@ private fun LipCard(l: TodayModel.Lip, look: SkyGlassLook, onAction: () -> Unit)
 
 @RequiresApi(29)
 @Composable
-private fun WeekStrip(week: List<Pair<String, String>>, look: SkyGlassLook, onClick: () -> Unit) {
+private fun WeekStrip(week: List<Pair<String, String>>, look: SkyGlassLook, glyphs: List<com.jcwear.coach.domain.CalendarPage.Glyph?>?, onClick: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().height(104.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), onClickLabel = "Open readiness", onClick = onClick) {
         Column {
-            Text("Readiness this week", style = SkyType.Label, color = look.ink.secondary)
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text(if (glyphs != null) "That week" else "Readiness this week", style = SkyType.Label, color = look.ink.secondary)
+            Row(Modifier.fillMaxWidth().padding(top = if (glyphs != null) 4.dp else 10.dp)) {
                 week.forEachIndexed { i, (d, v) ->
                     val today = i == week.lastIndex
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(d, style = if (today) SkyType.Label.copy(fontWeight = FontWeight.Medium) else SkyType.Label, color = if (today) look.ink.primary else look.ink.secondary)
-                        Text(v, style = SkyType.BodyStrong, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+                        if (glyphs != null) SkyGlyph(glyphs[i], look.ink.primary)
+                        Text(v, style = SkyType.BodyStrong, textAlign = TextAlign.Center, modifier = Modifier.padding(top = if (glyphs != null) 0.dp else 12.dp))
                     }
                 }
             }

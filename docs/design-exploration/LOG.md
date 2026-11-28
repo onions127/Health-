@@ -1918,3 +1918,17 @@ STOP.
 **Checked on the S21-shaped emulator** at 15:10 (12 Nov history): Steps Month and Week, Skin temp Month, Blood oxygen 3M (two nights under 95% ringed). The chip fix came after these shots. Sheet `tools/visual-loop/out/mp3-sheet.png` (local).
 
 STOP.
+
+## CL1 · The Calendar on the sky, and a past day under its own sky (2026-11-28, lock plan §4 step 5, fifth screen, last part)
+
+**Built** (MD1, BD1, BD4; app, behind "Sky (preview)"):
+- **`domain/CalendarPage.kt`**: each day's glyph from its body, as the sky is drawn: readiness → sun (80+), sun and cloud (65–79), cloud (50–64), grey cloud (under 50); skin temp and resting HR against the 30 days before (BodySky's thresholds, its whole-number usual) → haze over the day's own glyph, rain, a bolt under 35; no readiness, no glyph. The month Monday first; "Looking back · 37 days ago" / "yesterday"; a spoken line per day ("4 November, partly cloudy, hazy").
+- **`ui/sky/SkyCalendar.kt`**: the glyph drawn from the board's shapes (the cloud path, the sun, rain, bolt, haze lines; colours in `SkyColors.Glyph*`), and the **Calendar sheet** on glass over the page from Trends' Calendar button: handle, ‹ month › (48 dp, back to the first month with data, forward to this one), "Each day's sky, from your body", the grid (today shaded, days ahead dimmed, no glyph ahead), the key (the body's weather lines only when the month has any), "Tap a day to open it". Tapping outside closes it; back closes it.
+- **A past day** (`TodayModels.today(…, lookingBackFrom)`): Today's layout under that day's own sky (its body: `bodyInputs(days, date)`), the date and "Looking back · N days ago", **Back to today** in the button's place; the lip card only if the body was ill then, in the past tense (*Skin temp and resting HR were up*); no check or sync card; "That week" with each day's glyph over its readiness; Sleep "the night before", Steps "full day", Daily score without "so far today". Back (button or gesture) returns to today.
+- **Found and fixed:** a day long after the first week without a readiness showed FW1's "Day 167 · Getting to know you"; it now says "— · No readiness · The band had no HRV or resting HR that night" (today: "Waiting for last night's HRV and resting HR").
+- The old 14-day sheet stays for the switch off.
+- Unit tests: 195, all pass (new `CalendarPageTest`: the skies, haze / rain / storm, the month, a past day's words).
+
+**Checked on the S21-shaped emulator** (12 Nov history): the sheet at 15:10 and 23:10 (night glass, white button), 4 Nov opened looking back (8 days ago) and back to today; MP3's steps chip now reads "↓ Behind your pace". **This history has a readiness only on 12 Nov** (overnight HRV on 3 nights), so only today carries a glyph here; the glyph shapes and the weather key are covered by the unit tests, not seen on a device. The "No readiness" hero came after these shots. Sheet `tools/visual-loop/out/cl1-sheet.png` (local).
+
+STOP.

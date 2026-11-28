@@ -243,7 +243,7 @@ fun MainDashboardScreen(
     // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
     val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
     val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH) &&
-        viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && (activeDetailMetric == null || skyMetric != null)
+        checkStep == CheckFlowStep.NONE && (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -272,7 +272,10 @@ fun MainDashboardScreen(
             onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
             metric = skyMetric, range = selectedRange, onRange = { selectedRange = it },
             selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null },
-            loadDay = { id -> viewModel.dayReadings(id, days) }
+            loadDay = { id -> viewModel.dayReadings(id, days) },
+            calendarOpen = activeSheet == ActiveSheet.CALENDAR, onCloseCalendar = { activeSheet = ActiveSheet.NONE },
+            onOpenDay = { idx -> viewingHistoryDayIndex = idx.takeIf { it != days.lastIndex }; activeSheet = ActiveSheet.NONE; currentTab = MainTab.TODAY },
+            pastIdx = viewingHistoryDayIndex, onBackToToday = { viewingHistoryDayIndex = null }
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -480,7 +483,8 @@ fun MainDashboardScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        if (activeSheet != ActiveSheet.NONE) {
+        // on the sky the Calendar is its own glass sheet (SkyTabs)
+        if (activeSheet != ActiveSheet.NONE && !(skyTab && activeSheet == ActiveSheet.CALENDAR)) {
             BottomSheetOverlay(
                 sheet = activeSheet,
                 connectionState = connState,

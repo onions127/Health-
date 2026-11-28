@@ -36,6 +36,7 @@ data class TodayModel(
 object TodayModels {
     private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
     private val DOW = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+    private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     private fun hm(min: Int) = "${min / 60}h ${(min % 60).toString().padStart(2, '0')}m"
 
@@ -53,7 +54,10 @@ object TodayModels {
      * @param hour the clock, for the steps pace. @param syncFailed the sync pill's text when the last sync failed.
      * @param check today's morning check if done (the stored one, or the one just saved).
      */
-    fun today(days: List<DayMetrics>, hour: Double, check: MorningCheck?, syncFailed: String?, zone: ZoneId = ZoneId.systemDefault()): TodayModel {
+    /** @param lookingBackFrom today's date when [days] ends on a past day opened from the Calendar (BD4): the words turn to the past. */
+    fun today(days: List<DayMetrics>, hour: Double, check: MorningCheck?, syncFailed: String?, zone: ZoneId = ZoneId.systemDefault(),
+              lookingBackFrom: LocalDate? = null): TodayModel {
+        val past = lookingBackFrom != null
         val day = days.last(); val date = day.date
         val first = days.firstOrNull { it.hasData }?.date
         val bandDay = if (first == null) 1 else (date.toEpochDay() - first.toEpochDay() + 1).toInt().coerceAtLeast(1)
@@ -63,6 +67,9 @@ object TodayModels {
         val r = day.readiness
         val normal = usual(Metrics.readiness, days, date)?.mean?.roundToInt()
         val hero = when {
+            // past the first week a missing readiness is a missing night, not "getting to know you" (BD4's past days)
+            r == null && bandDay > CoachRules.FirstWeek.normal -> TodayModel.Hero("—", "No readiness",
+                if (past) "The band had no HRV or resting HR that night" else "Waiting for last night's HRV and resting HR")
             r == null -> TodayModel.Hero("Day $bandDay", "Getting to know you",
                 "Readiness from day ${CoachRules.FirstWeek.readiness} · after 3 nights")
             normal == null -> TodayModel.Hero("$r", word(r), "Readiness · your normal from day 11")
@@ -72,6 +79,7 @@ object TodayModels {
         // header line: the check (MC2, BD6), the first week (FW1)
         val hrvShown = day.scoreHrvMs?.roundToInt()
         val header = when {
+            past -> CalendarPage.lookingBack(date, lookingBackFrom!!) to false
             check != null -> "Morning check ${java.time.Instant.ofEpochMilli(check.measuredAtMs).atZone(zone).format(HM)} · HRV ${check.rmssdMs.roundToInt()} ms${if (check.estimated) " · estimated" else ""}" to true
             firstWeek -> "Day $bandDay with your band" to false
             else -> "Morning check not done" to false
@@ -82,8 +90,9 @@ object TodayModels {
         val ill = day.skinTempDeltaC != null && day.rhrBpm != null && rhrUsual != null &&
             day.skinTempDeltaC >= com.jcwear.coach.domain.sky.BodySky.T.illSkin && day.rhrBpm - rhrUsual >= com.jcwear.coach.domain.sky.BodySky.T.illRhr
         val lip = when {
-            syncFailed != null -> TodayModel.Lip(TodayModel.LipKind.SYNC, syncFailed, "Keep the band near the phone", "Retry")
-            ill -> TodayModel.Lip(TodayModel.LipKind.ILLNESS, "Your body may be fighting something",
+            past && !ill -> null   // a past day keeps only what it was (BD4)
+            syncFailed != null && !past -> TodayModel.Lip(TodayModel.LipKind.SYNC, syncFailed, "Keep the band near the phone", "Retry")
+            ill -> TodayModel.Lip(TodayModel.LipKind.ILLNESS, if (past) "Skin temp and resting HR were up" else "Your body may be fighting something",
                 "Skin +${String.format(Locale.US, "%.1f", day.skinTempDeltaC)} °C · resting HR ${(day.rhrBpm!! - rhrUsual!!).roundToInt()} above usual", "Why")
             check == null && day.hasData && hour < 12 -> TodayModel.Lip(TodayModel.LipKind.CHECK, "Morning check", "60 s lying still · updates readiness", "Begin")
             else -> null
@@ -91,7 +100,7 @@ object TodayModels {
 
         // the week strip: the last seven days, "—" where there is no readiness (FW1)
         val week = (6 downTo 0).map { k -> val d = date.minusDays(k.toLong())
-            (if (k == 0) "Today" else d.format(DOW)) to (days.firstOrNull { it.date == d }?.readiness?.toString() ?: "—") }
+            (if (k == 0) (if (past) d.format(SHORT) else "Today") else d.format(DOW)) to (days.firstOrNull { it.date == d }?.readiness?.toString() ?: "—") }
 
         // tiles
         val sleepUsual = usual(Metrics.sleep, days, date)?.mean
@@ -102,10 +111,11 @@ object TodayModels {
             else -> { val dm = (sleepMin - sleepUsual).roundToInt()
                 if (dm == 0) "as usual" else "${abs(dm)} min ${if (dm > 0) "more" else "less"} than usual" }
         }
-        val sleep = TodayModel.Tile("Sleep", sleepMin?.let(::hm) ?: "—", day.sleepScore?.let { "Score $it" }, sleepSub)
+        val sleep = TodayModel.Tile("Sleep", sleepMin?.let(::hm) ?: "—", day.sleepScore?.let { "Score $it" }, if (past) "the night before" else sleepSub)
         val stepsUsual = usual(Metrics.steps, days, date)?.mean
         val stepsSub = when {
             day.steps == null -> null
+            past -> "full day"
             stepsUsual == null -> "learning your day"
             else -> { val p = day.steps / max(1.0, StepsPace.usualBy(StepsPace.usualCurve(days, date), hour, stepsUsual))
                 if (p >= CoachRules.T.ahead) "ahead of pace" else if (p < CoachRules.T.behind) "behind pace" else "on pace" }
@@ -118,7 +128,7 @@ object TodayModels {
             hrvStatus == Status.GOOD -> "above normal"; hrvStatus == Status.BAD -> "below normal"
             day.morningRmssdMs != null -> "morning check"; else -> "overnight" },
             tone = when (hrvStatus) { Status.GOOD -> 1; Status.BAD -> -1; else -> 0 })
-        val daily = TodayModel.Tile("Daily score", day.daily?.toString() ?: "—", "so far today")
+        val daily = TodayModel.Tile("Daily score", day.daily?.toString() ?: "—", if (past) null else "so far today")
 
         return TodayModel(date.format(DATE), header.first, header.second, hero, lip, week, sleep, steps, hrv, daily, bandDay)
     }

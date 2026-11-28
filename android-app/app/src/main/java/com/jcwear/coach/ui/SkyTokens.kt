@@ -16,6 +16,10 @@ import com.jcwear.coach.domain.sky.GlassRule
  * the values the rule picks from. Colour literals live here and in HealthColors only (ThemeContrastTest).
  */
 object SkyColors {
+    // the Calendar's sky glyphs (md1): the sun, a white cloud, a grey cloud (overcast, rain, storm); shape carries the meaning
+    val GlyphSun = Color(0xFFFFC56B)
+    val GlyphCloud = Color(0xFFFFFFFF)
+    val GlyphGrey = Color(0xFFB9C6D3)
     // glass: day glass is white (22% or more, saturate 1.6); night glass takes the land's own hue (GlassRule.landTint), 22%
     val GlassDay = Color(0xFFFFFFFF)
     /** Day glass: no edge, a soft offset shadow in the ink's hue (0 10 28, and a 1 px contact shadow). */
