@@ -1970,3 +1970,19 @@ STOP.
 **Not seen:** the sky clearing on a regime change (this history's readiness is already fair), a real band's minute and trace; phone check.
 
 STOP.
+
+**Approved (2026-11-28):** not yet; the user's feedback on MK1 went to Today's header (TD2) first.
+
+## TD2 · A plain cog top right, Log weight on the cards (2026-11-28)
+
+**Feedback (the user):** "The settings cog isn't a cog, it's a boat steering wheel. Simplify it to a cog. Also it gets in the way and interrupts the scene: move it to the top right and move Log weight to the cards."
+
+**Built** (app, `SkyToday.kt`, `TodayModel.kt`):
+- **The cog:** one solid body with six square teeth and a round hole (even-odd path), 24 dp in the sky ink; no ring or fill behind it. A 48 dp target.
+- **Top right in the header**, where Log weight was (the date and the check line on the left); nothing over the hero or the scene any more. A past day shows *Back to today* there instead.
+- **Log weight on the cards:** a weight card after Daily score: "Weight · 3 days ago", the latest entry large ("—" and "No entry yet" before any), and the *Log weight* button on the glass (blue by day, the white pill at dusk and night, as the lip card's). The card opens the weight page; the button opens WT1's sheet. A past day: the card without the button. The lip card's button and this one share one `GlassButton`.
+- Unit tests: 202, all pass.
+
+**Checked on the S21-shaped emulator** (12 Nov history) at 15:10, 19:45 and 23:10, top and scrolled. The weight card sits under Daily score, so it needs a short scroll on a 360 × 780 dp phone (this history has no weight entry: "—"). Sheet `tools/visual-loop/out/td2-sheet.png` (local).
+
+STOP.

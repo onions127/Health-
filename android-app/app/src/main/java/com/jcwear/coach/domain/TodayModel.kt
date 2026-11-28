@@ -25,6 +25,8 @@ data class TodayModel(
     val sleep: Tile, val steps: Tile, val hrv: Tile, val daily: Tile,
     /** The day number with the band (1 on the first day with data). */
     val bandDay: Int,
+    /** The weight card (TD2): the latest entry up to this day, kg, and when ("today", "yesterday", "3 days ago"). */
+    val weightKg: Double? = null, val weightWhen: String = "No entry yet",
 ) {
     data class Hero(val number: String, val word: String, val detail: String)
     enum class LipKind { SYNC, ILLNESS, CHECK }
@@ -131,7 +133,11 @@ object TodayModels {
             tone = when (hrvStatus) { Status.GOOD -> 1; Status.BAD -> -1; else -> 0 })
         val daily = TodayModel.Tile("Daily score", day.daily?.toString() ?: "—", if (past) null else "so far today")
 
-        return TodayModel(date.format(DATE), header.first, header.second, hero, lip, week, sleep, steps, hrv, daily, bandDay)
+        val w = days.lastOrNull { it.weightKg != null }
+        val weightWhen = when (val n = w?.let { (date.toEpochDay() - it.date.toEpochDay()).toInt() }) {
+            null -> "No entry yet"; 0 -> if (past) "that day" else "today"; 1 -> if (past) "the day before" else "yesterday"
+            else -> "$n days ${if (past) "before" else "ago"}" }
+        return TodayModel(date.format(DATE), header.first, header.second, hero, lip, week, sleep, steps, hrv, daily, bandDay, w?.weightKg, weightWhen)
     }
 
     /** The body the sky is drawn from (BodySky's inputs) for [date], with "your normal" as the app shows it. */

@@ -106,8 +106,6 @@ internal fun BoxScope.SkyTodayPage(
             Box(Modifier.fillMaxWidth().height(pageH * SkyShapes.LIP - headerH)
                 .clickable(onClickLabel = "Explain the sky") { explain = !explain }
                 .semantics { contentDescription = "Readiness ${m.hero.number}, ${m.hero.word}. ${m.hero.detail}. ${reading.talkback}" }) {
-                // Settings' gear: top right, under Log weight (the user, 2026-11-28: the header had no room on a 360 dp phone)
-                if (lookingBackFrom == null) Box(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 4.dp)) { GearButton(look, onOpenSettings) }
                 Column(Modifier.padding(start = 18.dp, top = 4.dp).widthIn(max = maxSkyText(glass?.skyTextRight ?: 1f, 18.dp))) {
                     Text(m.hero.number, style = SkyType.Hero, color = look.skyInk.primary)
                     Column(Modifier.graphicsLayer { alpha = 1f - (scroll.value / density.density / 90f).coerceIn(0f, 1f) }) {
@@ -121,10 +119,12 @@ internal fun BoxScope.SkyTodayPage(
                 // BD4: a past day's week carries each day's sky
                 WeekStrip(m.week, look, lookingBackFrom?.let { _ -> (6 downTo 0).map { k -> com.jcwear.coach.domain.CalendarPage.glyph(days, days.last().date.minusDays(k.toLong())) } }) { onOpenMetric("readiness") }
                 Tiles(m, compact, look, onOpenMetric)
+                // Log weight lives on the cards (TD2, the user: over the sky it interrupted the scene)
+                WeightCard(m, look, if (lookingBackFrom == null) ({ logger?.open() }) else null) { onOpenMetric("weight") }
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck) { logger?.open() }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck, onOpenSettings)
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -134,7 +134,7 @@ internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp
 
 @RequiresApi(29)
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onLogWeight: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         // the check's line opens it: its result once done (MC2), else its start, also when a sync or illness card holds the lip
         val reopen = m.headerCheckDone && !past
@@ -149,12 +149,8 @@ private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: 
                 Text(m.headerLine + if (reopen) "  ›" else "", style = SkyType.Label, color = look.skyInk.primary)
             }
         }
-        // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it; a past day: back (BD4)
-        if (past) SkyButton("Back to today", onBackToToday) else Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
-            .clickable(role = Role.Button, onClick = onLogWeight).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            ScaleIcon(look.buttonInk); Spacer(Modifier.width(6.dp))
-            Text("Log weight", style = SkyType.BodyStrong, color = look.buttonInk)
-        }
+        // Settings' cog top right (TD2, the user); a past day: back (BD4)
+        if (past) SkyButton("Back to today", onBackToToday) else GearButton(look, onOpenSettings)
     }
 }
 
@@ -183,12 +179,39 @@ private fun LipCard(l: TodayModel.Lip, look: SkyGlassLook, onAction: () -> Unit)
                 Text(l.title, style = if (l.kind == TodayModel.LipKind.CHECK) SkyType.Body else SkyType.BodyStrong, maxLines = 1)
                 Text(l.line, style = SkyType.Label, color = look.ink.secondary, maxLines = 1)
             }
-            // a button on the glass: blue by day, a white pill at dusk and at night (DD1, NT1)
-            val pill = look.night || look.good == SkyColors.GoodDusk
-            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(if (pill) SkyColors.ButtonPill else SkyColors.ButtonBlue) }
-                .clickable(role = Role.Button, onClick = onAction).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                Text(l.action, style = SkyType.BodyStrong, color = if (pill) SkyColors.ButtonPillInk else SkyColors.InkNightPrimary)
+            GlassButton(l.action, look, onClick = onAction)
+        }
+    }
+}
+
+/** A button on the glass: blue by day, a white pill at dusk and at night (DD1, NT1); 48 dp. */
+@Composable
+private fun GlassButton(label: String, look: SkyGlassLook, icon: (@Composable (Color) -> Unit)? = null, onClick: () -> Unit) {
+    val pill = look.night || look.good == SkyColors.GoodDusk
+    val ink = if (pill) SkyColors.ButtonPillInk else SkyColors.InkNightPrimary
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(if (pill) SkyColors.ButtonPill else SkyColors.ButtonBlue) }
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let { it(ink); Spacer(Modifier.width(6.dp)) }
+        Text(label, style = SkyType.BodyStrong, color = ink)
+    }
+}
+
+/** Weight on the cards (TD2): the latest entry and when, and Log weight (WT1's sheet); the card opens the weight page. */
+@RequiresApi(29)
+@Composable
+private fun WeightCard(m: TodayModel, look: SkyGlassLook, onLog: (() -> Unit)?, onOpen: () -> Unit) {
+    val units = com.jcwear.coach.ui.LocalUnitSystem.current
+    val value = m.weightKg?.let { com.jcwear.coach.domain.Units.weightNumber(it, units) + " " + com.jcwear.coach.domain.Units.weightUnit(units) } ?: "—"
+    GlassCard(Modifier.fillMaxWidth().height(76.dp), padding = PaddingValues(start = 16.dp, end = 8.dp), onClickLabel = "Open weight", onClick = onOpen) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row {
+                    Text("Weight", style = SkyType.Label, color = look.ink.secondary)
+                    Text(" · " + m.weightWhen, style = SkyType.Label, color = look.ink.secondary, maxLines = 1)
+                }
+                Text(value, style = SkyType.Value, maxLines = 1)
             }
+            if (onLog != null) GlassButton("Log weight", look, { ScaleIcon(it) }, onLog)
         }
     }
 }
@@ -297,20 +320,28 @@ internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -
     }
 }
 
-/** Settings' gear on Today (SE1): a 48 dp ring in the sky ink at 12% with a 28% edge, as Sleep's step buttons. */
+/** Settings on Today (SE1, TD2): a plain cog in the sky ink, top right in the header, a 48 dp target; no ring over the scene. */
 @Composable
 private fun GearButton(look: SkyGlassLook, onClick: () -> Unit) {
     val ink = look.skyInk.primary
     Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-        .drawBehind { drawCircle(ink.copy(alpha = .12f)); drawCircle(ink.copy(alpha = .28f), radius = size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx())) }
         .clickable(role = Role.Button, onClickLabel = "Open settings", onClick = onClick).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(22.dp)) {
-            val c = Offset(size.width / 2, size.height / 2); val w = 2.dp.toPx()
-            drawCircle(ink, size.width * .2f, c, style = Stroke(w))
-            for (k in 0 until 8) { val a = Math.toRadians(k * 45.0); val r0 = size.width * .31f; val r1 = size.width * .45f
-                drawLine(ink, Offset(c.x + (r0 * kotlin.math.cos(a)).toFloat(), c.y + (r0 * kotlin.math.sin(a)).toFloat()),
-                    Offset(c.x + (r1 * kotlin.math.cos(a)).toFloat(), c.y + (r1 * kotlin.math.sin(a)).toFloat()), w * 1.4f, StrokeCap.Round) }
-            drawCircle(ink, size.width * .33f, c, style = Stroke(w))
+        // a cog (TD2): one solid body, six square teeth, a round hole
+        Canvas(Modifier.size(24.dp)) {
+            val c = Offset(size.width / 2, size.height / 2); val ro = size.width * .47f; val ri = size.width * .36f
+            fun p(r: Float, ang: Double) = Offset(c.x + (r * kotlin.math.cos(ang)).toFloat(), c.y + (r * kotlin.math.sin(ang)).toFloat())
+            val body = androidx.compose.ui.graphics.Path().apply {
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                for (k in 0 until 6) {
+                    val a = Math.toRadians(k * 60.0 - 90.0); val t = Math.toRadians(13.0); val s = Math.toRadians(17.0)
+                    val pts = listOf(p(ri, a - s), p(ro, a - t), p(ro, a + t), p(ri, a + s))
+                    if (k == 0) moveTo(pts[0].x, pts[0].y) else lineTo(pts[0].x, pts[0].y)
+                    pts.drop(1).forEach { lineTo(it.x, it.y) }
+                }
+                close()
+                addOval(androidx.compose.ui.geometry.Rect(c, size.width * .15f))
+            }
+            drawPath(body, ink)
         }
     }
 }
