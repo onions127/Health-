@@ -151,7 +151,7 @@ internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, 
 
 /** Earlier / later: 48 dp circles in the sky ink at 12% with a 28% ring; dimmed, not hidden, at the ends (S2). */
 @Composable
-private fun StepButton(dir: Int, on: Boolean, label: String, look: SkyGlassLook, onClick: () -> Unit) {
+internal fun StepButton(dir: Int, on: Boolean, label: String, look: SkyGlassLook, onClick: () -> Unit) {
     val ink = look.skyInk.primary
     Box(Modifier.size(48.dp).alpha(if (on) 1f else .38f).clip(CircleShape)
         .drawBehind { drawCircle(ink.copy(alpha = .12f)); drawCircle(ink.copy(alpha = .28f), radius = size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx())) }

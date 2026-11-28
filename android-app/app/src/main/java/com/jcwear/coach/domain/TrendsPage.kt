@@ -41,6 +41,8 @@ object TrendsPage {
     private val SENSE = mapOf(
         "hrv" to (1 to -1), "rhr" to (-1 to 1), "sleep" to (1 to -1), "readiness" to (1 to -1), "steps" to (1 to -1),
         "strain" to (0 to 0), "spo2" to (0 to -1), "skinTemp" to (-1 to 0),
+        // the metric pages (MD3, MD4): the other scores read like readiness
+        "daily" to (1 to -1), "recovery" to (1 to -1), "sleepScore" to (1 to -1),
     )
     val METRICS = listOf(Metrics.hrv, Metrics.rhr, Metrics.sleep, Metrics.readiness, Metrics.steps, Metrics.strain, Metrics.spo2, Metrics.skinTemp)
 

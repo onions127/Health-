@@ -240,8 +240,10 @@ fun MainDashboardScreen(
     }
     // lock plan step 5: with "Sky (preview)" on, Today, Sleep, Trends and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
     // until theirs land)
+    // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
+    val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
     val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH) &&
-        viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && activeDetailMetric == null
+        viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -265,8 +267,11 @@ fun MainDashboardScreen(
                 }
             },
             onWhy = { activeSheet = ActiveSheet.VERDICT },
-            onOpenMetric = { metricId -> selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId },
-            onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR }
+            // on the sky, Sleep opens the Sleep tab (its night is drawn there, SL1)
+            onOpenMetric = { metricId -> if (metricId == "sleep") currentTab = MainTab.SLEEP else { selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId } },
+            onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
+            metric = skyMetric, range = if (selectedRange == "Today") "Month" else selectedRange, onRange = { selectedRange = it },
+            selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null }
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()

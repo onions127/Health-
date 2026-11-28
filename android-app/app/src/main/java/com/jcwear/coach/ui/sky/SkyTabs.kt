@@ -50,11 +50,14 @@ fun SkyTabs(
     tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat, onSaveLabel: (com.jcwear.coach.domain.SleepLabel) -> Unit,
     onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
     onOpenCalendar: () -> Unit,
+    /** A metric's page over the tab it was opened from (MD1–MD4), its range and picked day, and back. */
+    metric: String? = null, range: String = "Month", onRange: (String) -> Unit = {}, selIdx: Int = Int.MAX_VALUE, onSelIdx: (Int) -> Unit = {}, onBack: () -> Unit = {},
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
     val sleepScroll = rememberScrollState()
     val trendsScroll = rememberScrollState()
+    val metricScroll = remember(metric) { androidx.compose.foundation.ScrollState(0) }
     // the clock's hour, for the pages' words (the sky follows the clock in SkyHost); re-read on each minute
     val ctx = LocalContext.current
     val hour by produceState(LocalTime.now().let { it.hour + it.minute / 60.0 }) {
@@ -63,13 +66,14 @@ fun SkyTabs(
     // the whole body's sky (BL1)
     val body = remember(days) { TodayModels.bodyInputs(days) }
     val density = LocalDensity.current
-    SkyHost(body, when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; MainTab.TRENDS -> trendsScroll; else -> todayScroll }) { pageH ->
+    SkyHost(body, if (metric != null) metricScroll else when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; MainTab.TRENDS -> trendsScroll; else -> todayScroll }) { pageH ->
         val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
         val statusH = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val navH = maxOf(64.dp, 48.dp + gestureH)
         val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
-        when (tab) {
+        if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack)
+        else when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
             MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)

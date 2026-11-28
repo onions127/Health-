@@ -119,11 +119,7 @@ internal fun BoxScope.SkyTrendsPage(
             Text("Trends", style = SkyType.Title, color = look.skyInk.primary)
             Text("Last 30 days · against your normal", style = SkyType.Label, color = look.skyInk.primary, modifier = Modifier.padding(top = 2.dp))
         }
-        Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
-            .clickable(role = Role.Button, onClick = onOpenCalendar).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            CalendarIcon(look.buttonInk); Spacer(Modifier.width(6.dp))
-            Text("Calendar", style = SkyType.BodyStrong, color = look.buttonInk)
-        }
+        SkyButton("Calendar", onOpenCalendar) { CalendarIcon(it) }
     }
 }
 

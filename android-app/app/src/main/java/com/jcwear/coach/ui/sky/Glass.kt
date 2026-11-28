@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -208,5 +210,18 @@ fun SkyHero(number: String, word: String, detail: String?, modifier: Modifier = 
             Text(word, style = SkyType.HeroWord, color = look.skyInk.primary, modifier = Modifier.padding(top = 6.dp))
             if (detail != null) Text(detail, style = SkyType.Body, color = look.skyInk.secondary, modifier = Modifier.padding(top = 2.dp))
         }
+    }
+}
+
+/** The button over the sky (WT1): the measured fill that reaches 3.1:1 against the sky behind it, 48 dp, an optional icon. */
+@RequiresApi(29)
+@Composable
+fun SkyButton(label: String, onClick: () -> Unit, icon: (@Composable (androidx.compose.ui.graphics.Color) -> Unit)? = null) {
+    val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
+    androidx.compose.foundation.layout.Row(Modifier.heightIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+        .drawBehind { drawRect(look.buttonFill) }.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(horizontal = 18.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        icon?.let { it(look.buttonInk); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)) }
+        Text(label, style = SkyType.BodyStrong, color = look.buttonInk)
     }
 }
