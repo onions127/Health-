@@ -84,6 +84,9 @@ class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean =
 
     /** False on Android 8–9: no glass image, the tint alone (lock plan §3). */
     val blurred = renderer.glassReader != null
+    /** Android 8–9: the colour the glass image would show under the nav and under the sheets (GlassRule.backdrop). */
+    var navUnder by mutableStateOf<androidx.compose.ui.graphics.Color?>(null); private set
+    var sheetUnder by mutableStateOf<androidx.compose.ui.graphics.Color?>(null); private set
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -114,7 +117,9 @@ class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean =
         Log.i("SkyGlass", "%.2f h: %s glass %.2f, ink sky %s, good/bad %.2f/%.2f, card text %.2f, sky text %.2f (%.0f ms)".format(
             hour, d.mode, d.alpha, d.skyMode, d.goodContrast, d.badContrast, d.cardSecondary, d.sky, (System.nanoTime() - t0) / 1e6))
         val l = SkyGlassLook.of(d)
-        main.post { decision = d; look = l; skyTextRight = if (moonUp) SkyShapes.SKY_TEXT_RIGHT else 1f; renderer.setGlassSaturation(l.saturation) }
+        val under = if (blurred) null else listOf(GlassRule.Rect(0, hCss - 64, 412, hCss), GlassRule.Rect(0, (SkyShapes.LIP * hCss).toInt(), 412, hCss))
+            .map { SkyColors.rgb(GlassRule.backdrop(f, it, l.saturation.toDouble())) }
+        main.post { under?.let { navUnder = it[0]; sheetUnder = it[1] }; decision = d; look = l; skyTextRight = if (moonUp) SkyShapes.SKY_TEXT_RIGHT else 1f; renderer.setGlassSaturation(l.saturation) }
     }
 
     fun release() { renderer.onSample = null; worker.shutdownNow(); held.forEach { it.close() }; held.clear() }
@@ -144,9 +149,10 @@ fun Modifier.skyGlass(glass: SkyGlass?, look: SkyGlassLook, kind: GlassKind = Gl
         clipPath(shape) {
             val img = glass?.bitmap; val pos = me.c?.takeIf { it.isAttached }?.positionInRoot()
             if (img != null && pos != null) translate(-pos.x, -pos.y) { drawImage(img, dstSize = glass.rootSize, filterQuality = FilterQuality.Low) }
-            // the glass image hides what lies under the nav and the sheets; without it (Android 8–9) they take the tint solid (light ink under 92% still showed at night)
-            val solid = glass?.blurred == false && kind != GlassKind.CARD
-            drawRect(look.tint.copy(alpha = if (solid) 1f else if (kind == GlassKind.NAV) look.navAlpha else look.alpha))
+            // the glass image hides what lies under the nav and the sheets; without it (Android 8–9) the colour it would show stands in
+            if (glass?.blurred == false && kind != GlassKind.CARD)
+                drawRect((if (kind == GlassKind.NAV) glass.navUnder else glass.sheetUnder) ?: look.tint)
+            drawRect(look.tint.copy(alpha = if (kind == GlassKind.NAV) look.navAlpha else look.alpha))
             if (night) {
                 drawPath(shape, SkyColors.GlassNightEdge, style = Stroke(2.dp.toPx()))     // 1 px inside (the outer half is clipped)
                 translate(top = 1.dp.toPx()) { drawPath(shape, SkyColors.GlassNightEdgeTop, style = Stroke(1.dp.toPx())) }

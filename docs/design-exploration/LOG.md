@@ -2043,3 +2043,10 @@ STOP.
 **Left before the switch goes:** the phone check of every screen.
 
 STOP.
+
+**Feedback (the user, 2026-11-28):** "The lower bar is too transparent, you shouldn't be able to see numbers underneath it. Also it's the wrong colour on one of the screenshots."
+- That was the Android 8–9 path: at 92% the numbers under the tab bar ghosted through; at 100% it was the tint's flat white, not the sky's blue. On Android 10+ the glass image already hides what lies under it.
+- **Fixed:** with no glass image, the nav and the sheets are filled first with the colour the glass image would show there (`GlassRule.backdrop`: the scene's mean under that area in linear light, saturated as the glass; measured with the glass once a minute), then tinted as on Android 10+. Same colour as the newer phones, nothing showing through.
+- Unit tests: 204, all pass (new `GlassBackdropTest`). Shots (emulator, `debug.sky.noglass`): 15:10 and 23:10 on both paths, and the Log weight sheet at night: `tools/visual-loop/out/nb1-sheet.png` (local).
+
+**Approved (2026-11-28):** A26 with this fix ("otherwise let's continue").

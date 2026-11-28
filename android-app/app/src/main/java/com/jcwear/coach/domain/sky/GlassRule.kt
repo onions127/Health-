@@ -72,6 +72,23 @@ object GlassRule {
     /** A frame from the renderer: packed 0xRRGGBB (alpha ignored), row-major, top row first. */
     class Frame(val rgb: IntArray, val width: Int, val height: Int)
 
+    /**
+     * What the glass image would show under [r] (CSS px, 412 wide) as one colour: the scene's mean in linear light, saturated as
+     * the glass ([sat]). Android 8–9 have no glass image; their nav and sheets are filled with this, then tinted, so they hide the
+     * page under them in the colour the glass has on newer phones.
+     */
+    fun backdrop(f: Frame, r: Rect, sat: Double): Int {
+        val k = f.width / 412.0
+        val x0 = (r.x0 * k).toInt().coerceIn(0, f.width - 1); val x1 = (r.x1 * k).toInt().coerceIn(x0 + 1, f.width)
+        val y0 = (r.y0 * k).toInt().coerceIn(0, f.height - 1); val y1 = (r.y1 * k).toInt().coerceIn(y0 + 1, f.height)
+        val m = DoubleArray(3); var n = 0
+        for (y in y0 until y1 step 2) for (x in x0 until x1 step 2) { val c = f.rgb[y * f.width + x]; for (i in 0..2) m[i] += lin(ch(c, i).toDouble()); n++ }
+        for (i in 0..2) m[i] = m[i] / n
+        val l = .2126 * m[0] + .7152 * m[1] + .0722 * m[2]
+        val s = m.map { (l + (it - l) * sat).coerceIn(0.0, 1.0) }
+        return (gam(s[0]).coerceIn(0, 255) shl 16) or (gam(s[1]).coerceIn(0, 255) shl 8) or gam(s[2]).coerceIn(0, 255)
+    }
+
     // ---- colour ----
     private fun lin(c: Double): Double { val v = c / 255.0; return if (v <= .04045) v / 12.92 else ((v + .055) / 1.055).pow(2.4) }
     private fun gam(v: Double): Int = (255 * (if (v <= .0031308) 12.92 * v else 1.055 * v.pow(1 / 2.4) - .055)).let { kotlin.math.round(it).toInt() }
