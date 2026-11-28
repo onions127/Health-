@@ -83,7 +83,7 @@ class TrendsPageTest {
     @Test fun firstWeek() {
         val p = TrendsPage.page(days(4), 15.0)
         assertEquals(TrendsPage.Hero("Day 4", null, "Learning your normal", "Each number gets its normal after 7 days"), p.hero)
-        assertEquals("Your normal after 7 days · 3 so far", row(p, "hrv").learning)
+        assertEquals("Learning · 3 of 7 days", row(p, "hrv").learning)
         assertNull(row(p, "hrv").band)
         val partial = TrendsPage.page(days(10) { it.copy(spo2Pct = null) }, 21.5)
         assertEquals("of 7", partial.hero.of)

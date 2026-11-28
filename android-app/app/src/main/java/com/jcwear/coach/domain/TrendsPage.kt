@@ -28,7 +28,7 @@ object TrendsPage {
         val series: List<Double?>,
         /** Your normal as the band shows it; null while it is still being learnt. */
         val band: Pair<Double, Double>?,
-        /** Building the normal: "Your normal after 7 days · 3 so far". */
+        /** Building the normal: "Learning · 3 of 7 days" (days with a value in the 30 before). */
         val learning: String? = null,
     ) {
         val judged get() = band != null && series.lastOrNull() != null
@@ -68,7 +68,7 @@ object TrendsPage {
         if (base == null) {
             val n = MetricInsights.baselineDays(def, days, date)
             return Row(def.id, label, v?.let { text(def, it, hour, units) } ?: "—", 0, "", null, series, null,
-                "Your normal after $MIN_BASELINE_DAYS days · $n so far")
+                "Learning · $n of $MIN_BASELINE_DAYS days")
         }
         val band = base.band(def).let { (lo, hi) -> MetricInsights.shown(def, lo) to MetricInsights.shown(def, hi) }
         if (v == null) return Row(def.id, label, "—", 0, "", null, series, band)

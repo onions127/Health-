@@ -150,9 +150,10 @@ private fun TrendRow(r: TrendsPage.Row, look: SkyGlassLook, divider: Boolean, on
             Text(r.label, style = SkyType.BodyStrong, color = ink)
             Text(buildAnnotatedString {
                 append(r.text)
-                if (r.dir != 0) { append(" · "); withStyle(SpanStyle(color = c, fontWeight = FontWeight.Medium)) { append("${if (r.dir > 0) "↑" else "↓"} ${r.word}") } }
-                r.learning?.let { append(" · $it") }
+                // the arrow and word wrap as one piece (no-break spaces) on a narrow frame, never "Behind your / pace"
+                if (r.dir != 0) { append(" · "); withStyle(SpanStyle(color = c, fontWeight = FontWeight.Medium)) { append("${if (r.dir > 0) "↑" else "↓"} ${r.word}".replace(' ', ' ')) } }
             }, style = SkyType.Label, color = look.ink.secondary)
+            r.learning?.let { Text(it, style = SkyType.Label, color = look.ink.secondary) }
         }
         Spacer(Modifier.width(10.dp))
         Spark(r.series, r.band, if (r.series.lastOrNull() != null) c else null, ring = r.dir != 0, look)
