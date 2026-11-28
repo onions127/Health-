@@ -44,7 +44,6 @@ class SkyCoachChat(
  * 6 s live converge, RP1); each tab keeps its own scroll. One glass for every tab at an hour (CO3: "one strength for every
  * screen at that hour"), measured with good/bad counted, as Today shows them.
  */
-@RequiresApi(29)
 @Composable
 fun SkyTabs(
     tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat, onSaveLabel: (com.jcwear.coach.domain.SleepLabel) -> Unit,

@@ -44,7 +44,6 @@ import kotlin.math.roundToInt
  * the running total against your usual day by the hour (dashed, a band for most of your days) and the rest of today as usual,
  * in the row's good / bad colour (TS1: ahead is drawn like behind, in green). Then asleep against awake, or what the rest adds.
  */
-@RequiresApi(29)
 @Composable
 internal fun TodayCards(metricId: String, days: List<DayMetrics>, hour: Double, look: SkyGlassLook, loadDay: suspend (String) -> DayReadings.Day?) {
     val def = Metrics.byId(metricId)

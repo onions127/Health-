@@ -26,7 +26,6 @@ import com.jcwear.coach.ui.SkyType
  * "Sky (preview)" (lock plan step 3): the live sky as the app renders it, for today's readiness at the clock's hour, under a
  * few glass cards that scroll (SC1). Behind the switch in Settings; the screens themselves come on it one by one (step 5).
  */
-@RequiresApi(29)
 @Composable
 fun SkyPreviewScreen(readiness: Int?, onBack: () -> Unit) {
     BackHandler(onBack = onBack)

@@ -41,10 +41,14 @@ import java.util.concurrent.Future
  * hour can follow the clock for the cost of one decode pass. The near-cloud slice is rendered and baked 72 CSS px wider, and
  * slides into that room at 0.8 CSS px/s once shown (the prototype's baked drift). [offscreen]: no surfaces, for [bake] only.
  */
-@RequiresApi(29)
+/** Debug builds: `adb shell setprop debug.sky.noglass 1` shows the Android 8–9 path (tint, no blurred glass image) on a newer phone. */
+private fun noGlassDebug(ctx: Context) = (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+    try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.noglass")).inputStream.bufferedReader().readText().trim() == "1" } catch (_: Exception) { false }
+
 class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val dpr: Float, private val offscreen: Boolean = false) {
     val GW = W / 8; val GH = H / 8
-    val glassReader: ImageReader? = if (offscreen) null else ImageReader.newInstance(GW, GH, PixelFormat.RGBA_8888, 4,
+    /** The glass image for Compose; API 29+ only (a GPU image Compose can draw). Android 8–9 get the tint without blur (lock plan §3). */
+    val glassReader: ImageReader? = if (offscreen || android.os.Build.VERSION.SDK_INT < 29 || noGlassDebug(ctx)) null else ImageReader.newInstance(GW, GH, PixelFormat.RGBA_8888, 4,
         HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
 
     private val thread = HandlerThread("sky-gl").also { it.start() }
@@ -113,7 +117,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         pbuf = EGL14.eglCreatePbufferSurface(dpy, cfg, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         if (out != null) {
             sceneSurf = EGL14.eglCreateWindowSurface(dpy, cfg, out, intArrayOf(EGL14.EGL_NONE), 0)
-            glassSurf = EGL14.eglCreateWindowSurface(dpy, cfg, glassReader!!.surface, intArrayOf(EGL14.EGL_NONE), 0)
+            glassReader?.let { glassSurf = EGL14.eglCreateWindowSurface(dpy, cfg, it.surface, intArrayOf(EGL14.EGL_NONE), 0) }
         }
         check(EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx))
     }
@@ -447,7 +451,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             GLES30.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST)
         }
         EGL14.eglSwapBuffers(dpy, sceneSurf)
-        if (withGlass) glass(t)
+        if (withGlass && glassReader != null) glass(t)
         EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
     }
 
@@ -683,7 +687,8 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun release() {
         if (!::dpy.isInitialized) return
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-        if (::sceneSurf.isInitialized) { EGL14.eglDestroySurface(dpy, sceneSurf); EGL14.eglDestroySurface(dpy, glassSurf) }
+        if (::sceneSurf.isInitialized) EGL14.eglDestroySurface(dpy, sceneSurf)
+        if (::glassSurf.isInitialized) EGL14.eglDestroySurface(dpy, glassSurf)
         EGL14.eglDestroySurface(dpy, pbuf)
         EGL14.eglDestroyContext(dpy, eglCtx); EGL14.eglTerminate(dpy)
         glassReader?.close()

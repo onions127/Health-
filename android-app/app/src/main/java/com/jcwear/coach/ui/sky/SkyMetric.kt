@@ -89,7 +89,6 @@ import kotlin.math.roundToInt
  * pick a day), how the score is made (the scores), the range's average and a note for the metrics that need one. Words from
  * [MetricPage]; the chart from the shipped helpers ([Smoothing], [MetricInsights], [weightLine]).
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyMetricPage(
     metricId: String, days: List<DayMetrics>, hour: Double, scroll: ScrollState, frame: SkyFrame,
@@ -163,7 +162,6 @@ internal fun BoxScope.SkyMetricPage(
 private val RANGES = listOf("Week", "Month", "3M", "Year")
 
 /** Today / Week / Month / 3M / Year on the glass (MD2); the picked one filled in the ink. */
-@RequiresApi(29)
 @Composable
 private fun RangeControl(ranges: List<String>, range: String, look: SkyGlassLook, onRange: (String) -> Unit) {
     GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(4.dp)) {
@@ -187,7 +185,6 @@ private fun statusColor(st: Status, look: SkyGlassLook) = when (st) { Status.GOO
  * band is your normal today; Week shows the daily values, Month the 3-day average, 3M the 7-day, Year weekly averages (shipped
  * [Smoothing]); days outside their own normal are hollow rings in good / bad (TR2), the picked day a filled dot on a dotted line.
  */
-@RequiresApi(29)
 @Composable
 private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, selIdx0: Int, onSelIdx: (Int) -> Unit, look: SkyGlassLook, hour: Double) {
     val def = Metrics.byId(metricId)
@@ -311,7 +308,6 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
  * How the picked day's score is made (MD3, MD4): one bar split by points (the shipped [com.jcwear.coach.domain.ScoreBreakdown.shownPoints],
  * so it adds up to the number), the parts by ink strength, each named with its reading. Readiness without a score says why.
  */
-@RequiresApi(29)
 @Composable
 private fun PartsCard(metricId: String, days: List<DayMetrics>, idx: Int, look: SkyGlassLook) {
     val day = days[idx]

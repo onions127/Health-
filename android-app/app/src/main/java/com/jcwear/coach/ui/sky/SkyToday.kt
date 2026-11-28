@@ -72,7 +72,6 @@ import java.time.LocalTime
  * off (SC1). A card on the lip (sync failed, likely illness, the morning check) turns the tiles compact so the page still fits
  * (LT1 B). Every word comes from [TodayModels.today].
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyTodayPage(
     days: List<DayMetrics>, body: com.jcwear.coach.domain.sky.BodyInputs, check: MorningCheck?, syncFailed: String?, hour: Double,
@@ -132,7 +131,6 @@ internal fun BoxScope.SkyTodayPage(
 @Composable
 internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp.Infinity else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * fraction - start
 
-@RequiresApi(29)
 @Composable
 private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +168,6 @@ private fun ScaleIcon(c: Color) = Canvas(Modifier.size(14.dp)) {
     drawArc(c, 200f, 140f, false, topLeft = Offset(size.width * .3f, size.height * .3f), size = Size(size.width * .4f, size.height * .4f), style = Stroke(w, cap = StrokeCap.Round))
 }
 
-@RequiresApi(29)
 @Composable
 private fun LipCard(l: TodayModel.Lip, look: SkyGlassLook, onAction: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().height(64.dp), padding = PaddingValues(start = 16.dp, end = 8.dp)) {
@@ -197,7 +194,6 @@ private fun GlassButton(label: String, look: SkyGlassLook, icon: (@Composable (C
 }
 
 /** Weight on the cards (TD2): the latest entry and when, and Log weight (WT1's sheet); the card opens the weight page. */
-@RequiresApi(29)
 @Composable
 private fun WeightCard(m: TodayModel, look: SkyGlassLook, onLog: (() -> Unit)?, onOpen: () -> Unit) {
     val units = com.jcwear.coach.ui.LocalUnitSystem.current
@@ -216,7 +212,6 @@ private fun WeightCard(m: TodayModel, look: SkyGlassLook, onLog: (() -> Unit)?, 
     }
 }
 
-@RequiresApi(29)
 @Composable
 private fun WeekStrip(week: List<Pair<String, String>>, look: SkyGlassLook, glyphs: List<com.jcwear.coach.domain.CalendarPage.Glyph?>?, onClick: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().height(104.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), onClickLabel = "Open readiness", onClick = onClick) {
@@ -237,7 +232,6 @@ private fun WeekStrip(week: List<Pair<String, String>>, look: SkyGlassLook, glyp
 }
 
 /** The tiles (wt1): Sleep tall on the left, Steps and HRV on the right, Daily score across; compact while a card sits on the lip (LT1 B). */
-@RequiresApi(29)
 @Composable
 private fun Tiles(m: TodayModel, compact: Boolean, look: SkyGlassLook, onOpenMetric: (String) -> Unit) {
     val sideH = if (compact) 76.dp else 100.dp
@@ -266,7 +260,6 @@ private fun Tiles(m: TodayModel, compact: Boolean, look: SkyGlassLook, onOpenMet
     }
 }
 
-@RequiresApi(29)
 @Composable
 private fun SideTile(t: TodayModel.Tile, compact: Boolean, h: Dp, look: SkyGlassLook, onClick: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().height(h), padding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 12.dp else 14.dp),
@@ -285,10 +278,9 @@ private fun SideTile(t: TodayModel.Tile, compact: Boolean, h: Dp, look: SkyGlass
 }
 
 /** Tap the sky to explain it (D4): BodySky's notes, one per layer, on the glass. */
-@RequiresApi(29)
 @Composable
 private fun Explain(notes: List<String>, look: SkyGlassLook, modifier: Modifier, onClose: () -> Unit) {
-    GlassCard(modifier.fillMaxWidth(), onClickLabel = "Close", onClick = onClose) {
+    GlassCard(modifier.fillMaxWidth(), onClickLabel = "Close", onClick = onClose, kind = GlassKind.SHEET) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Today's sky", style = SkyType.Title)
             notes.forEach { Text(it, style = SkyType.Body, color = look.ink.primary) }
@@ -301,7 +293,6 @@ private fun Explain(notes: List<String>, look: SkyGlassLook, modifier: Modifier,
  * The tab bar on glass (its own measured strength, at least 30%), a light top edge. The app's tabs for now (Today, Trends,
  * Coach, Settings); the boards' Sleep tab and Settings' gear on Today come with those screens.
  */
-@RequiresApi(29)
 @Composable
 internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -> Unit, navH: Dp, gestureH: Dp, modifier: Modifier) {
     val glass = LocalSkyGlass.current

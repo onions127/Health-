@@ -68,7 +68,6 @@ class SkySettingsArgs(val ui: SettingsUi, val band: SettingsPage.Band, val lastS
  * on). Every shipped setting stays, grouped on glass: Band, You, Reminders, Data, About; rows of 48 dp or more; Forget band
  * last in its group and asks first.
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, frame: SkyFrame, onSyncAction: () -> Unit) {
     val s = a.ui
@@ -152,7 +151,6 @@ internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, f
             else ProfileField(if (s.useMetricUnits) "Height (cm)" else "Height (in)", s.heightText, KeyboardType.Number, { parseHeightCm(it, s.useMetricUnits) != null }, s.onSaveHeight) }) }
 }
 
-@RequiresApi(29)
 @Composable
 private fun Group(title: String, look: SkyGlassLook, rows: @Composable () -> Unit) {
     GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(top = 10.dp, bottom = 4.dp)) {
@@ -164,7 +162,6 @@ private fun Group(title: String, look: SkyGlassLook, rows: @Composable () -> Uni
 }
 
 /** A row: label and its line on the left, the value or control on the right; 48 dp or more; a hairline above (ink 10%). */
-@RequiresApi(29)
 @Composable
 private fun Row_(label: String, detail: String?, look: SkyGlassLook, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
     val ink = look.ink.primary

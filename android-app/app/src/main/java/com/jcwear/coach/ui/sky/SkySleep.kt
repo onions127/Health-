@@ -88,7 +88,6 @@ import java.time.Duration
  * it; the night shown is the bright mark in every chart. Every mark is the glass ink at a strength (S3); charts are hidden from
  * TalkBack, each card says its chart in one line. Every word comes from [SleepPage].
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, frame: SkyFrame, onSaveLabel: (SleepLabel) -> Unit) {
     val glass = LocalSkyGlass.current
@@ -165,7 +164,6 @@ internal fun StepButton(dir: Int, on: Boolean, label: String, look: SkyGlassLook
     }
 }
 
-@RequiresApi(29)
 @Composable
 private fun CardHead(title: String, right: String, look: SkyGlassLook, strong: Boolean = false) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
     // the title keeps one line; the header beside it wraps if it must
@@ -174,7 +172,6 @@ private fun CardHead(title: String, right: String, look: SkyGlassLook, strong: B
 }
 
 /** The night's stages (S2): one row per stage (position carries it, not colour), a 1 px line and the hour at each full hour. */
-@RequiresApi(29)
 @Composable
 private fun StagesCard(night: SleepPage.Night, look: SkyGlassLook, tm: TextMeasurer) {
     val s = night.day.sleep!!
@@ -215,7 +212,6 @@ private fun StagesCard(night: SleepPage.Night, look: SkyGlassLook, tm: TextMeasu
 }
 
 /** Time in each stage against your normal (S2). */
-@RequiresApi(29)
 @Composable
 private fun StageTimes(night: SleepPage.Night, look: SkyGlassLook) {
     GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
@@ -233,7 +229,6 @@ private fun StageTimes(night: SleepPage.Night, look: SkyGlassLook) {
 }
 
 /** "Times right?" with Edit and Looks right (S1); a confirmed or edited night says so and keeps Edit. */
-@RequiresApi(29)
 @Composable
 private fun TimesCard(night: SleepPage.Night, look: SkyGlassLook, onLooksRight: () -> Unit, onEdit: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().heightIn(min = 64.dp), padding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
@@ -258,7 +253,6 @@ private fun TimesCard(night: SleepPage.Night, look: SkyGlassLook, onLooksRight: 
 }
 
 /** A chart card of the last 30 nights: title and header, the chart (tap a night to open it), the first and last night under it. */
-@RequiresApi(29)
 @Composable
 private fun ChartCard(
     title: String, right: String, summary: String, look: SkyGlassLook, tm: TextMeasurer, h: Dp, t: SleepPage.Trends, sel: Int,
@@ -336,7 +330,6 @@ private fun DrawScope.drawScoreBars(t: SleepPage.Trends, sel: Int, look: SkyGlas
 }
 
 /** Stages by week (S3): deep / REM / light as one bar per week, the shares written above it; the night's week bright. */
-@RequiresApi(29)
 @Composable
 private fun WeeksCard(t: SleepPage.Trends, sel: Int, look: SkyGlassLook, summary: String) {
     val selDate = t.nights.getOrNull(sel)?.date

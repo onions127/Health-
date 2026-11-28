@@ -196,7 +196,7 @@ fun MainDashboardScreen(
     }
 
     val today = days.last()
-    if (showSky && android.os.Build.VERSION.SDK_INT >= 29) {   // Sky (preview), full screen
+    if (showSky) {   // Sky (preview), full screen
         com.jcwear.coach.ui.sky.SkyPreviewScreen(readiness = today.readiness, onBack = { showSky = false })
         return
     }
@@ -292,7 +292,7 @@ fun MainDashboardScreen(
                 bedtime = bedtime,
                 exportStatus = exportStatus,
                 skyPreviewOn = skyPreview,
-                onToggleSkyPreview = if (android.os.Build.VERSION.SDK_INT >= 29) ({ skyPreview = !skyPreview; settings.skyPreview = skyPreview }) else null,
+                onToggleSkyPreview = { skyPreview = !skyPreview; settings.skyPreview = skyPreview },
                 onOpenSky = { showSky = true },
                 onExportAll = {
                     if (exportStatus != EXPORTING) scope.launch {
@@ -319,7 +319,7 @@ fun MainDashboardScreen(
     // until theirs land)
     // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
     val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
-    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
+    val skyTab = skyPreview && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
         (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
@@ -327,7 +327,7 @@ fun MainDashboardScreen(
             .background(HealthColors.BgDeep)
             .nestedScroll(pullState.nestedScrollConnection)
     ) {
-        if (skyTab && android.os.Build.VERSION.SDK_INT >= 29) com.jcwear.coach.ui.sky.SkyTabs(
+        if (skyTab) com.jcwear.coach.ui.sky.SkyTabs(
             tab = currentTab,
             days = days,
             onSaveLabel = viewModel::saveLabel,

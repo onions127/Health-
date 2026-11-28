@@ -96,7 +96,6 @@ internal fun SkyGlyph(g: CalendarPage.Glyph?, ink: Color, width: Dp = 26.dp) = C
  * each day its number and its sky's glyph, today shaded; days ahead dimmed; the key; tap a day to open it in Today's layout.
  * Tapping outside the sheet closes it.
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyCalendarSheet(days: List<DayMetrics>, look: SkyGlassLook, navH: Dp, onOpenDay: (Int) -> Unit, onClose: () -> Unit) {
     val last = days.last().date
@@ -107,7 +106,7 @@ internal fun BoxScope.SkyCalendarSheet(days: List<DayMetrics>, look: SkyGlassLoo
     val ink = look.ink.primary; val sub = look.ink.secondary
     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close the calendar", onClick = onClose))
     GlassCard(Modifier.align(Alignment.BottomCenter).padding(start = SkyShapes.Margin, end = SkyShapes.Margin, bottom = navH + SkyShapes.Gap).fillMaxWidth()
-        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), kind = GlassKind.SHEET) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).drawBehind { drawRect(ink.copy(alpha = .3f)) })
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

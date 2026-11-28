@@ -66,7 +66,6 @@ class SkyCheckArgs(
  * saved check (X1 fade). Failures say what happened and that readiness has not moved. Tapping above the sheet closes it, except
  * while measuring (Stop or Back does).
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyCheckSheet(a: SkyCheckArgs, days: List<DayMetrics>, look: SkyGlassLook, gestureH: Dp) {
     val r = a.result
@@ -91,7 +90,7 @@ internal fun BoxScope.SkyCheckSheet(a: SkyCheckArgs, days: List<DayMetrics>, loo
     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
         onClickLabel = if (measuring) null else "Close the morning check") { if (!measuring) a.onClose() })
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-        .skyGlass(LocalSkyGlass.current, look, radius = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+        .skyGlass(LocalSkyGlass.current, look, GlassKind.SHEET, radius = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
         .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp + gestureH)) {
         CompositionLocalProvider(LocalContentColor provides ink) {

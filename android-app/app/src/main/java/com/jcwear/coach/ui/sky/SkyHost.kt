@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.Dp
  * Today's sky is the readiness weather for now (the one the bakes hold); the body's other layers need the bakes keyed on the
  * whole body first.
  */
-@RequiresApi(29)
 @Composable
 fun SkyHost(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: ScrollState, goodBad: Boolean = true, content: @Composable BoxScope.(pageH: Dp) -> Unit) {
     // the frame: 412 CSS px wide at x2, as the prototype on a phone, with the view's own aspect; SurfaceFlinger scales it to the view
@@ -72,7 +71,6 @@ fun SkyHost(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: ScrollState, g
  * Sky pages draw edge to edge, as the boards (the 412 × 915 frame includes the status bar and the gesture area): the sky shows
  * behind the status bar, the tab bar's glass behind the gesture bar. Status and navigation icons follow the sky ink.
  */
-@RequiresApi(29)
 @Composable
 private fun EdgeToEdge(night: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
@@ -80,15 +78,16 @@ private fun EdgeToEdge(night: Boolean) {
         .filterIsInstance<android.app.Activity>().firstOrNull()?.window }
     DisposableEffect(window) {
         val w = window ?: return@DisposableEffect onDispose {}
-        val status = w.statusBarColor; val nav = w.navigationBarColor; val enforced = w.isNavigationBarContrastEnforced
+        val q = android.os.Build.VERSION.SDK_INT >= 29
+        val status = w.statusBarColor; val nav = w.navigationBarColor; val enforced = q && w.isNavigationBarContrastEnforced
         val c = androidx.core.view.WindowCompat.getInsetsController(w, view)
         val lightStatus = c.isAppearanceLightStatusBars; val lightNav = c.isAppearanceLightNavigationBars
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
         w.statusBarColor = android.graphics.Color.TRANSPARENT; w.navigationBarColor = android.graphics.Color.TRANSPARENT
-        w.isNavigationBarContrastEnforced = false
+        if (q) w.isNavigationBarContrastEnforced = false
         onDispose {
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, true)
-            w.statusBarColor = status; w.navigationBarColor = nav; w.isNavigationBarContrastEnforced = enforced
+            w.statusBarColor = status; w.navigationBarColor = nav; if (q) w.isNavigationBarContrastEnforced = enforced
             c.isAppearanceLightStatusBars = lightStatus; c.isAppearanceLightNavigationBars = lightNav
         }
     }
@@ -98,7 +97,6 @@ private fun EdgeToEdge(night: Boolean) {
     }
 }
 
-@RequiresApi(29)
 @Composable
 private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: ScrollState, goodBad: Boolean, frameH: Int, pageH: Dp, content: @Composable BoxScope.(pageH: Dp) -> Unit) {
     val ctx = LocalContext.current

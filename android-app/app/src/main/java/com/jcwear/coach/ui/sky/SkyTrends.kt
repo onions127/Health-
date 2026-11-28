@@ -71,7 +71,6 @@ import com.jcwear.coach.ui.SkyType
  * today's dot and its ring, and a 3 dp bar at the row's left edge. Then Weight (no normal, no colour). Every word comes from
  * [TrendsPage].
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyTrendsPage(
     days: List<DayMetrics>, hour: Double, scroll: ScrollState, frame: SkyFrame,
@@ -128,7 +127,6 @@ private fun toneColor(t: TrendsPage.Tone?, look: SkyGlassLook) = when (t) {
 }
 
 /** One metric (TR2): name, today's value and the word in its colour, the 30-day line, a chevron; 56 dp, taller if the words wrap. */
-@RequiresApi(29)
 @Composable
 private fun TrendRow(r: TrendsPage.Row, look: SkyGlassLook, divider: Boolean, onClick: () -> Unit) {
     val c = toneColor(r.tone, look)
@@ -159,7 +157,6 @@ private fun TrendRow(r: TrendsPage.Row, look: SkyGlassLook, divider: Boolean, on
 }
 
 /** Weight (TR1: after the eight): no normal and no colour; the logged line (R5); opens its page, or the log without one. */
-@RequiresApi(29)
 @Composable
 private fun WeightRow(days: List<DayMetrics>, look: SkyGlassLook, onOpen: () -> Unit) {
     val logger = LocalWeightLogger.current

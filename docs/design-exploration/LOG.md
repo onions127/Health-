@@ -2022,3 +2022,24 @@ STOP.
 **Left before the switch goes (lock plan step 6):** the phone check of every screen; Android 8–9 (API 26–28) still get the shipped screens (every sky screen is API 29+, the plan says the tint without blur).
 
 STOP.
+
+## A26 · The sky on Android 8–9 (2026-11-28, lock plan §3 and step 6)
+
+**Before:** every sky screen was marked API 29+, so Android 8–9 (API 26–28, minSdk 26) kept the old screens, and the switch could not go.
+
+**Found** (lint `NewApi` with the marks removed): only three things need API 29: the glass image for Compose (`ImageReader` with GPU usage, `Bitmap.wrapHardwareBuffer`) and the nav-bar contrast flag. The renderer, bakes and pages need nothing newer than 26.
+
+**Changed** (app):
+- The 46 `@RequiresApi(29)` marks are gone; the dashboard no longer checks the version for the sky or its switch.
+- Under 29 there is no glass image: `SkyRenderer.glassReader` is null and the glass pass is skipped; `SkyGlass.blurred` is false.
+- **The tint without blur** (plan §3): cards keep their measured strength, but **GlassRule now measures it on the sharp scene** (`blur = 0`), since nothing blurs it.
+- **The nav and the sheets go solid** in the tint when there is no glass image (`GlassKind.SHEET`: the check, Log weight, the Calendar, the sky's note, Coach's input). On 29+ the glass image already hides what lies under them; without it the text under them showed through (at 92% light text still ghosted at night).
+- The nav-bar contrast flag is set only on 29+. The bake worker still skips under 29 (live render there).
+- Debug builds: `adb shell setprop debug.sky.noglass 1` shows the Android 8–9 path on a newer phone.
+- Lint: `NewApi` clean. Unit tests: 203, all pass.
+
+**Checked on the S21-shaped emulator (API 29) with `debug.sky.noglass`:** 15:10 day 22% (card text 5.48, good / bad 3.64 / 3.52, sky text 3.28: over the 3.0 floor), 23:10 night 22% (card 9.24), the Log weight sheet solid at night. Sheet `tools/visual-loop/out/a26-sheet.png` (local). **Not run on a real Android 8–9 device or image** (none here; a GLES 3.0 driver there is untested).
+
+**Left before the switch goes:** the phone check of every screen.
+
+STOP.

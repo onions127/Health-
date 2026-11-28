@@ -78,7 +78,6 @@ import kotlin.math.roundToInt
  * the sheet rides above it). The day chip picks any day in the series; a day with an entry says "Replaces …" and Update.
  * Out of range says the range in words, offers the likely decimal, and Save waits. Tapping above the sheet closes it.
  */
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyWeightSheet(s: WeightLogSheetState, logger: WeightLogger, look: SkyGlassLook, gestureH: Dp,
     /** Outlives the sheet: the save closes it, then waits on the snackbar's Undo. */
@@ -91,7 +90,7 @@ internal fun BoxScope.SkyWeightSheet(s: WeightLogSheetState, logger: WeightLogge
     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
         onClickLabel = "Close Log weight", onClick = logger::close))
     Column(Modifier.align(Alignment.BottomCenter).imePadding().fillMaxWidth()
-        .skyGlass(LocalSkyGlass.current, look, radius = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+        .skyGlass(LocalSkyGlass.current, look, GlassKind.SHEET, radius = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
         .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp + if (typing) 0.dp else gestureH)) {
         CompositionLocalProvider(LocalContentColor provides ink) {

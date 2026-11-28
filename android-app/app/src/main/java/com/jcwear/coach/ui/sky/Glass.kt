@@ -68,7 +68,6 @@ import kotlin.math.roundToInt
  * Cards, the nav and sky text read it through [LocalSkyGlass]; none chooses its own colours. [goodBad]: the page shows good/bad
  * colour on its glass (the glass then also holds that pair at the floor); false for pages without it, as Coach.
  */
-@RequiresApi(29)
 class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean = true) {
     /** The glass image (1/8 frame, blurred, saturated for the mode), wrapped for Compose as each arrives; the last two kept open. */
     val frame = mutableIntStateOf(0)
@@ -83,11 +82,13 @@ class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean =
     /** Where the sky text must keep left of (a fraction of the width): 262/412 while the moon is up, else the full width. */
     var skyTextRight by mutableStateOf(1f); private set
 
+    /** False on Android 8–9: no glass image, the tint alone (lock plan §3). */
+    val blurred = renderer.glassReader != null
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
 
     init {
-        renderer.glassReader!!.setOnImageAvailableListener({ r ->
+        if (android.os.Build.VERSION.SDK_INT >= 29) renderer.glassReader?.setOnImageAvailableListener({ r ->
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             val hb = img.hardwareBuffer ?: run { img.close(); return@setOnImageAvailableListener }
             val bm = Bitmap.wrapHardwareBuffer(hb, ColorSpace.get(ColorSpace.Named.SRGB)); hb.close()
@@ -106,7 +107,9 @@ class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean =
         val right = if (moonUp) (SkyShapes.SKY_TEXT_RIGHT * 412).toInt() else 392
         val d = GlassRule.decide(
             f, cards = listOf(GlassRule.Rect(12, (SkyShapes.LIP * hCss).toInt(), 400, hCss - 64)), nav = GlassRule.Rect(0, hCss - 64, 412, hCss),
-            skyText = listOf(GlassRule.Rect(20, 12, right, 92), GlassRule.Rect(22, 108, right, 300)), forceMode = GlassRule.pinnedMode(hour), goodBad = goodBad
+            skyText = listOf(GlassRule.Rect(20, 12, right, 92), GlassRule.Rect(22, 108, right, 300)), forceMode = GlassRule.pinnedMode(hour), goodBad = goodBad,
+            // Android 8–9 have no glass image: the tint sits on the sharp scene, so it is measured there (blur 0)
+            blur = if (renderer.glassReader == null) 0.0 else GlassRule.GLASS_BLUR
         )
         Log.i("SkyGlass", "%.2f h: %s glass %.2f, ink sky %s, good/bad %.2f/%.2f, card text %.2f, sky text %.2f (%.0f ms)".format(
             hour, d.mode, d.alpha, d.skyMode, d.goodContrast, d.badContrast, d.cardSecondary, d.sky, (System.nanoTime() - t0) / 1e6))
@@ -119,8 +122,8 @@ class SkyGlass(private val renderer: SkyRenderer, private val goodBad: Boolean =
 
 val LocalSkyGlass = staticCompositionLocalOf<SkyGlass?> { null }
 
-/** How strong a glass area is: a card, or the nav (its own measured strength, at least 30%). */
-enum class GlassKind { CARD, NAV }
+/** How strong a glass area is: a card, the nav (its own measured strength, at least 30%), or a sheet over the page. */
+enum class GlassKind { CARD, NAV, SHEET }
 
 /**
  * Draws Sky Glass behind this element: its own window of the blurred sky, the measured tint and strength, then the mode's edge
@@ -128,7 +131,6 @@ enum class GlassKind { CARD, NAV }
  * the tint alone is drawn, at the same strength (the API 26–28 path, lock plan §3, gets its own measured strength later).
  * Reads the page's scroll only in the draw phase: no recomposition per scroll pixel.
  */
-@RequiresApi(29)
 fun Modifier.skyGlass(glass: SkyGlass?, look: SkyGlassLook, kind: GlassKind = GlassKind.CARD, radius: Dp = SkyShapes.CardRadius,
     bottomStart: Dp = radius, bottomEnd: Dp = radius): Modifier {
     val me = object { var c: LayoutCoordinates? = null }
@@ -138,11 +140,13 @@ fun Modifier.skyGlass(glass: SkyGlass?, look: SkyGlassLook, kind: GlassKind = Gl
         // a chat bubble keeps one bottom corner tighter (its tail, CO1); every other glass is one radius
         val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r, r, CornerRadius(bottomEnd.toPx()), CornerRadius(bottomStart.toPx()))) }
         val night = look.night
-        if (kind == GlassKind.CARD) shadow(shape, night)
+        if (kind != GlassKind.NAV) shadow(shape, night)
         clipPath(shape) {
             val img = glass?.bitmap; val pos = me.c?.takeIf { it.isAttached }?.positionInRoot()
             if (img != null && pos != null) translate(-pos.x, -pos.y) { drawImage(img, dstSize = glass.rootSize, filterQuality = FilterQuality.Low) }
-            drawRect(look.tint.copy(alpha = if (kind == GlassKind.NAV) look.navAlpha else look.alpha))
+            // the glass image hides what lies under the nav and the sheets; without it (Android 8–9) they take the tint solid (light ink under 92% still showed at night)
+            val solid = glass?.blurred == false && kind != GlassKind.CARD
+            drawRect(look.tint.copy(alpha = if (solid) 1f else if (kind == GlassKind.NAV) look.navAlpha else look.alpha))
             if (night) {
                 drawPath(shape, SkyColors.GlassNightEdge, style = Stroke(2.dp.toPx()))     // 1 px inside (the outer half is clipped)
                 translate(top = 1.dp.toPx()) { drawPath(shape, SkyColors.GlassNightEdgeTop, style = Stroke(1.dp.toPx())) }
@@ -166,23 +170,21 @@ private fun DrawScope.shadow(shape: Path, night: Boolean) = clipPath(shape, Clip
 }
 
 /** A glass card: radius 26, its text in the measured ink, body type by default. Lay cards 12 dp from the sides, 12 dp apart. */
-@RequiresApi(29)
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    onClickLabel: String? = null, onClick: (() -> Unit)? = null, content: @Composable () -> Unit
+    onClickLabel: String? = null, onClick: (() -> Unit)? = null, kind: GlassKind = GlassKind.CARD, content: @Composable () -> Unit
 ) {
     val glass = LocalSkyGlass.current
     val look = glass?.look ?: SkyGlassLook.DEFAULT
     // the glass (and its shadow) first, then the clip for the touch ripple
     val touch = if (onClick == null) Modifier else Modifier.clip(SkyShapes.Card).clickable(onClickLabel = onClickLabel, onClick = onClick)
-    Box(modifier.skyGlass(glass, look).then(touch).padding(padding)) {
+    Box(modifier.skyGlass(glass, look, kind).then(touch).padding(padding)) {
         CompositionLocalProvider(LocalContentColor provides look.ink.primary, LocalTextStyle provides SkyType.Body, content = content)
     }
 }
 
 /** A tile on the glass: label, value, detail (the Today tiles of the boards). [good] colours the detail when it carries a verdict, the word always in it. */
-@RequiresApi(29)
 @Composable
 fun GlassTile(label: String, value: String, detail: String?, modifier: Modifier = Modifier, good: Boolean? = null) {
     val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
@@ -199,7 +201,6 @@ fun GlassTile(label: String, value: String, detail: String?, modifier: Modifier 
  * The hero on the sky (2026-11-19): the number large and light on the left, its word under it, a small detail line; no bar,
  * gauge or arc. In the measured sky ink; kept left of x 262 of 412 while the moon is up.
  */
-@RequiresApi(29)
 @Composable
 fun SkyHero(number: String, word: String, detail: String?, modifier: Modifier = Modifier) {
     val glass = LocalSkyGlass.current
@@ -214,7 +215,6 @@ fun SkyHero(number: String, word: String, detail: String?, modifier: Modifier = 
 }
 
 /** The button over the sky (WT1): the measured fill that reaches 3.1:1 against the sky behind it, 48 dp, an optional icon. */
-@RequiresApi(29)
 @Composable
 fun SkyButton(label: String, onClick: () -> Unit, icon: (@Composable (androidx.compose.ui.graphics.Color) -> Unit)? = null) {
     val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT

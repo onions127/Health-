@@ -73,7 +73,6 @@ import kotlinx.coroutines.delay
  * the page clips under it; the sky blurs as the chat scrolls (SC1, SG1). Sky text keeps left of x 262 while the moon is up.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@RequiresApi(29)
 @Composable
 internal fun BoxScope.SkyCoachPage(days: List<DayMetrics>, body: BodyInputs, hour: Double, chat: SkyCoachChat, scroll: ScrollState, frame: SkyFrame) {
     val glass = LocalSkyGlass.current
@@ -152,7 +151,6 @@ private fun YourBubble(text: String, look: SkyGlassLook) = Row(Modifier.fillMaxW
 }
 
 /** Coach's answer on glass, its tail at the bottom left, and the line naming its source (CO1). */
-@RequiresApi(29)
 @Composable
 private fun CoachBubble(text: String, foot: String?, look: SkyGlassLook, label: String? = null) {
     val glass = LocalSkyGlass.current
@@ -166,7 +164,6 @@ private fun CoachBubble(text: String, foot: String?, look: SkyGlassLook, label: 
 }
 
 /** A suggested question on a glass pill, 48 dp tall. */
-@RequiresApi(29)
 @Composable
 private fun Chip(q: String, look: SkyGlassLook, onClick: () -> Unit) {
     val glass = LocalSkyGlass.current
@@ -177,11 +174,10 @@ private fun Chip(q: String, look: SkyGlassLook, onClick: () -> Unit) {
 }
 
 /** The field on glass with the send button in the button's fill (CO1): send on the button or the keyboard's Send. */
-@RequiresApi(29)
 @Composable
 private fun InputDock(chat: SkyCoachChat, look: SkyGlassLook, modifier: Modifier, ask: (String) -> Unit) {
     val glass = LocalSkyGlass.current
-    Row(modifier.fillMaxWidth().height(60.dp).skyGlass(glass, look, radius = 30.dp).padding(start = 18.dp, end = 6.dp),
+    Row(modifier.fillMaxWidth().height(60.dp).skyGlass(glass, look, GlassKind.SHEET, radius = 30.dp).padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             chat.input, chat.onInput, Modifier.weight(1f), singleLine = true,
