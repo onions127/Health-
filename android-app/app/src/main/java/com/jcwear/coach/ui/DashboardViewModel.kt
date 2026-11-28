@@ -59,6 +59,22 @@ class DashboardViewModel(
 
     fun refresh() = refreshTick.update { it + 1 }
 
+    /** A metric page's Today range (MD2, MD4): today's readings from the band's timed records; null for a metric without them. */
+    suspend fun dayReadings(metricId: String, days: List<DayMetrics>): com.jcwear.coach.domain.DayReadings.Day? = withContext(Dispatchers.IO) {
+        val day = days.lastOrNull() ?: return@withContext null
+        val t = com.jcwear.coach.domain.SleepAndReadinessEngine::parseDateTime
+        fun <R> recs(all: List<R>, time: (R) -> String, v: (R) -> Double?) = all.mapNotNull { r -> t(time(r))?.let { at -> v(r)?.let { at to it } } }
+        when (metricId) {
+            // the same plausible ranges the daily series keeps (DailySeriesRepository)
+            "hrv" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllHrvRecords(), { it.deviceTime }) { r -> r.hrvMs.takeIf { it in 15..200 }?.toDouble() }, day.date, day)
+            "rhr" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllHrRecords(), { it.deviceTime }) { r -> r.bpm.takeIf { it in 38..205 }?.toDouble() }, day.date, day.copy(morningCheck = null))
+            "spo2" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllSpo2Records(), { it.deviceTime }) { r -> r.spo2Pct.takeIf { it in 85..100 }?.toDouble() }, day.date, day.copy(morningCheck = null))
+            "skinTemp" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllTempRecords(), { it.deviceTime }) { r -> r.tempC.takeIf { it in 31.0..41.0 } }, day.date, day.copy(morningCheck = null))
+            "steps" -> com.jcwear.coach.domain.DayReadings.steps(recs(database.getAllStepRecords(), { it.deviceTime }) { it.steps.toDouble() }, day.date)
+            else -> null
+        }
+    }
+
     /** Called when the app comes back to the foreground: a series loaded yesterday is reloaded for the new day. */
     fun refreshIfDateChanged(today: LocalDate = LocalDate.now()) {
         val loaded = last?.lastOrNull()?.date ?: return

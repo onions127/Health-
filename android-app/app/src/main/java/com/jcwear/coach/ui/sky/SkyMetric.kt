@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.jcwear.coach.domain.DayMetrics
+import com.jcwear.coach.domain.DayReadings
 import com.jcwear.coach.domain.MetricInsights
 import com.jcwear.coach.domain.MetricPage
 import com.jcwear.coach.domain.Metrics
@@ -89,9 +92,13 @@ import kotlin.math.roundToInt
 @Composable
 internal fun BoxScope.SkyMetricPage(
     metricId: String, days: List<DayMetrics>, hour: Double, scroll: ScrollState, frame: SkyFrame,
-    range: String, onRange: (String) -> Unit, selIdx: Int, onSelIdx: (Int) -> Unit, onBack: () -> Unit,
+    range0: String, onRange: (String) -> Unit, selIdx: Int, onSelIdx: (Int) -> Unit, onBack: () -> Unit,
+    loadDay: suspend (String) -> DayReadings.Day?,
 ) {
     val def = Metrics.byId(metricId)
+    // MD2: Today for what the band measures through the day; the scores and weight start at Week
+    val ranges = if (metricId in DayReadings.METRICS) listOf("Today") + RANGES else RANGES
+    val range = if (range0 in ranges) range0 else "Month"
     val glass = LocalSkyGlass.current
     val look = glass?.look ?: SkyGlassLook.DEFAULT
     val density = LocalDensity.current
@@ -99,6 +106,7 @@ internal fun BoxScope.SkyMetricPage(
     val logger = LocalWeightLogger.current
     val (pageH, statusH, navH, headerH) = frame
     val hero = remember(def, days, units, (hour * 4).toInt()) { MetricPage.hero(def, days, hour, units) }
+    var fit by remember(hero.number, hero.unit, glass?.skyTextRight) { androidx.compose.runtime.mutableFloatStateOf(1f) }
 
     Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = navH + SkyShapes.Gap)) {
@@ -109,7 +117,9 @@ internal fun BoxScope.SkyMetricPage(
                     Text(buildAnnotatedString {
                         append(hero.number)
                         hero.unit?.let { withStyle(SpanStyle(fontSize = .32.em, letterSpacing = 0.em)) { append(if (it == "%") it else " $it") } }
-                    }, style = SkyType.Hero, color = look.skyInk.primary, maxLines = 1)
+                    }, style = SkyType.Hero.copy(fontSize = SkyType.Hero.fontSize * fit), color = look.skyInk.primary, maxLines = 1, softWrap = false,
+                        // left of the moon "3,535 steps" is too wide at 89 sp: step down until the number and unit fit (as Coach's read)
+                        onTextLayout = { if (it.didOverflowWidth && fit > .6f) fit -= .05f })
                     Column(Modifier.graphicsLayer { alpha = 1f - (scroll.value / density.density / 90f).coerceIn(0f, 1f) }) {
                         Text(hero.word, style = SkyType.HeroWord, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
                         Text(hero.detail, style = SkyType.Body, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
@@ -117,11 +127,12 @@ internal fun BoxScope.SkyMetricPage(
                 }
             }
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
-                RangeControl(range, look, onRange)
-                ChartCard(metricId, days, range, selIdx, onSelIdx, look)
+                RangeControl(ranges, range, look, onRange)
+                if (range == "Today") TodayCards(metricId, days, hour, look, loadDay)
+                else ChartCard(metricId, days, range, selIdx, onSelIdx, look)
                 PartsCard(metricId, days, selIdx.coerceIn(0, days.lastIndex), look)
                 val (t, l, v) = remember(def, days, range, units) { MetricPage.average(def, days, range, units) }
-                if (def.showBaseline || def == Metrics.weight) GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                if (range != "Today" && (def.showBaseline || def == Metrics.weight)) GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { }) {
                         Column(Modifier.weight(1f)) { Text(t, style = SkyType.BodyStrong); Text(l, style = SkyType.Label, color = look.ink.secondary) }
                         Text(v, style = SkyType.BodyStrong)
@@ -150,13 +161,13 @@ internal fun BoxScope.SkyMetricPage(
 
 private val RANGES = listOf("Week", "Month", "3M", "Year")
 
-/** Week / Month / 3M / Year on the glass (MD2); the picked one filled in the ink. Today (MD2) comes with the day's readings. */
+/** Today / Week / Month / 3M / Year on the glass (MD2); the picked one filled in the ink. */
 @RequiresApi(29)
 @Composable
-private fun RangeControl(range: String, look: SkyGlassLook, onRange: (String) -> Unit) {
+private fun RangeControl(ranges: List<String>, range: String, look: SkyGlassLook, onRange: (String) -> Unit) {
     GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(4.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            RANGES.forEach { r ->
+            ranges.forEach { r ->
                 val on = r == range
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .drawBehind { if (on) drawRect(look.ink.primary) }

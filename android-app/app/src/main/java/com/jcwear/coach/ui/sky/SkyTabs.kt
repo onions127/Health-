@@ -52,6 +52,7 @@ fun SkyTabs(
     onOpenCalendar: () -> Unit,
     /** A metric's page over the tab it was opened from (MD1–MD4), its range and picked day, and back. */
     metric: String? = null, range: String = "Month", onRange: (String) -> Unit = {}, selIdx: Int = Int.MAX_VALUE, onSelIdx: (Int) -> Unit = {}, onBack: () -> Unit = {},
+    loadDay: suspend (String) -> com.jcwear.coach.domain.DayReadings.Day? = { null },
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
@@ -72,7 +73,7 @@ fun SkyTabs(
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val navH = maxOf(64.dp, 48.dp + gestureH)
         val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
-        if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack)
+        if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack, loadDay)
         else when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
             MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)

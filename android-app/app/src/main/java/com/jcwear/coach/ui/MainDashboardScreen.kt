@@ -270,8 +270,9 @@ fun MainDashboardScreen(
             // on the sky, Sleep opens the Sleep tab (its night is drawn there, SL1)
             onOpenMetric = { metricId -> if (metricId == "sleep") currentTab = MainTab.SLEEP else { selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId } },
             onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
-            metric = skyMetric, range = if (selectedRange == "Today") "Month" else selectedRange, onRange = { selectedRange = it },
-            selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null }
+            metric = skyMetric, range = selectedRange, onRange = { selectedRange = it },
+            selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null },
+            loadDay = { id -> viewModel.dayReadings(id, days) }
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -322,7 +323,7 @@ fun MainDashboardScreen(
                         MetricDetailView(
                             metricId = metricId,
                             days = days,
-                            selectedRange = selectedRange,
+                            selectedRange = selectedRange.takeIf { it != "Today" } ?: "Month",   // the old page has no Today range
                             selectedDayIndex = selectedChartDayIdx,
                             onSelectRange = { selectedRange = it },
                             onSelectDayIndex = { selectedChartDayIdx = it },
