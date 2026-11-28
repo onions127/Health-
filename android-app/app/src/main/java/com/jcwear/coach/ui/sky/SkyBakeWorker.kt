@@ -37,11 +37,11 @@ class SkyBakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val ctx = applicationContext
         val night = inputData.getBoolean(K_NIGHT, false)
         val (w, h) = SkyBakes.lastFrame(ctx) ?: return@withContext Result.success()     // no sky page shown yet: nothing to bake for
-        val readiness = if (night) SkyBakes.lastReadiness(ctx) else inputData.getInt(K_READINESS, -1).takeIf { it >= 0 }
+        val body = SkyBakes.lastBody(ctx) ?: com.jcwear.coach.domain.sky.BodyInputs()   // BL1: the body the page last showed
         val today = LocalDate.now(); val clock = LocalTime.now(); val hourNow = clock.hour + clock.minute / 60.0
         val date = if (night && clock.hour >= 12) today.plusDays(1) else today
-        val sky = SkyState.weather(readiness?.toDouble())
-        val key = SkyBakes.key(ctx, sky, date.toEpochDay().toInt(), w, h)
+        val day = com.jcwear.coach.domain.sky.DaySky(body)
+        val key = SkyBakes.key(ctx, day.id, date.toEpochDay().toInt(), w, h)
         SkyBakes.prune(ctx, key, today.toEpochDay().toInt())
         // today: the two keyframes around now first (the page can play the sky once both are in), then outward; tomorrow: from the first light on
         val hours = if (date == today) SceneParams.bracket(hourNow).let { (a, b, _) -> listOf(a, b) + SceneParams.KEYFRAMES.sortedBy { hr -> Math.abs(hr - hourNow).let { minOf(it, 24 - it) } } }.distinct()
@@ -60,16 +60,16 @@ class SkyBakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val d = try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.bake")).inputStream.bufferedReader().readText().trim() } catch (_: Exception) { "" }
             d.split('/').takeIf { it.size == 3 }?.let { (b, g, n) -> budget = b.toDouble(); gap = g.toLong(); left = left.take(n.toInt()); screenHold = false }
         }
-        Log.i(TAG, "bake ${key.id} (${if (night) "night" else "now"}, readiness $readiness, ${left.size} keyframes, bands ${budget.toInt()}/$gap ms)")
+        Log.i(TAG, "bake ${key.id} (${if (night) "night" else "now"}, readiness ${body.readiness}, ${left.size} keyframes, bands ${budget.toInt()}/$gap ms)")
         val r = SkyRenderer(ctx, w, h, 2f, offscreen = true)
         val t0 = System.nanoTime()
         try {
-            val inp = SceneParams.Input(sky, 0.0, key.day, (date.dayOfYear - 1).toDouble())
+            val inp = SceneParams.Input(day.bakeSky(12.0), 0.0, key.day, (date.dayOfYear - 1).toDouble())
             var held = 0L
             val waiting = { SkyRenderer.visiblePages > 0 || (screenHold && pm.isInteractive) }
             if (waiting()) { Log.i(TAG, "screen on: bake later"); return@withContext Result.retry() }
             val hold = { while (waiting() && !isStopped) { Thread.sleep(250); held += 250 }; isStopped }
-            val ok = r.bake(key, inp, left, budget, gap, stop = hold) { s ->
+            val ok = r.bake(key, inp, left, budget, gap, stop = hold, skyAt = day::bakeSky) { s ->
                 Log.i(TAG, "keyframe %05.2f: %.1f s (GPU %.1f s, encode %.1f s), %.2f MB".format(java.util.Locale.ROOT, s.hour, s.ms / 1000, s.gpuMs / 1000, s.encodeMs / 1000, s.bytes / 1048576.0))
             }
             Log.i(TAG, "bake ${key.id} ${if (ok) "done" else "stopped"} in %.0f s (held %.0f s for the screen), set %.1f MB".format(java.util.Locale.ROOT, (System.nanoTime() - t0) / 1e9, held / 1e3, SkyBakes.bytes(ctx, key) / 1048576.0))
@@ -81,12 +81,12 @@ class SkyBakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
     companion object {
         private const val TAG = "SkyBake"
-        private const val K_NIGHT = "night"; private const val K_READINESS = "readiness"
+        private const val K_NIGHT = "night"
 
-        /** Bake the sky a page is showing (today), unless a bake is already running. */
-        fun bakeNow(ctx: Context, readiness: Int?) {
+        /** Bake the sky a page is showing (today; the body [SkyBakes.remember]ed), unless a bake is already running. */
+        fun bakeNow(ctx: Context) {
             WorkManager.getInstance(ctx).enqueueUniqueWork("sky-bake-now", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<SkyBakeWorker>().setInputData(workDataOf(K_READINESS to (readiness ?: -1)))
+                OneTimeWorkRequestBuilder<SkyBakeWorker>()
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 5, TimeUnit.MINUTES).build())
         }
         /** The nightly bake of tomorrow's likely sky, on the charger while the phone is idle. Idempotent. */

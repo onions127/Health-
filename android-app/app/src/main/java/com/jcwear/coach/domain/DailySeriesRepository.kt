@@ -109,6 +109,20 @@ fun buildDaySeries(
         .groupBy { LocalDate.parse(it.wakeDate) }
         .mapValues { (_, s) -> s.maxBy { it.totalSleepMin } }
 
+    // HRV is the night's (BL1, the user 2026-11-28): only readings inside that night's main sleep, or without one, from 21:00 the
+    // evening before to 09:00. The band also measures HRV through the day; averaging those in made today's HRV, and the readiness
+    // built on it, drift all afternoon.
+    val hrvTimed = hrvRecords.filter { it.hrvMs in 15..200 }
+        .mapNotNull { r -> SleepAndReadinessEngine.parseDateTime(r.deviceTime)?.let { it to r.hrvMs.toDouble() } }.sortedBy { it.first }
+    val hrvTimes = hrvTimed.map { it.first }
+    fun overnightHrv(d: LocalDate): Double? {
+        val s = mainSleepByDay[d]
+        val from = s?.startTime ?: d.minusDays(1).atTime(21, 0); val to = s?.endTime ?: d.atTime(9, 0)
+        val i = hrvTimes.binarySearch(from).let { if (it < 0) -it - 1 else it }
+        val v = hrvTimed.subList(i, hrvTimed.size).asSequence().takeWhile { !it.first.isAfter(to) }.map { it.second }.toList()
+        return v.takeIf { it.isNotEmpty() }?.average()?.round1()
+    }
+
     val firstDataDay = (hrvByDay.keys + hrByDay.keys + spo2ByDay.keys + tempByDay.keys + stepsByDay.keys + mainSleepByDay.keys)
         .minOrNull()
     val start = listOfNotNull(firstDataDay, today.minusDays(89)).min()
@@ -126,7 +140,7 @@ fun buildDaySeries(
         DayMetrics(
             date = d,
             sleep = mainSleepByDay[d],
-            hrvMs = hrvByDay[d]?.map { it.hrvMs.toDouble() }?.average()?.round1(),
+            hrvMs = overnightHrv(d),
             morningCheck = morningChecks[d]?.takeIf { it.rmssdMs in MorningCheck.VALID_RMSSD_MS },
             rhrBpm = dayHr.takeIf { it.isNotEmpty() }?.sorted()
                 ?.let { s -> s.take((s.size * 0.15).roundToInt().coerceAtLeast(1)).average() }?.round1(),

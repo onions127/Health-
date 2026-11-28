@@ -29,7 +29,7 @@ import java.util.concurrent.Future
  * The live sky (lock plan step 3, renderer A): the prototype's shaders unchanged on GLES 3.0, driven by [SceneParams].
  *
  * Set up as the S21 spike proved it (SP1, 2026-11-27): the scene goes straight to a SurfaceView's surface; the glass backdrop
- * (the finished frame at 1/8, blurred 22 CSS px, saturate 1.6) is one GPU image for Compose, sent only while the page scrolls
+ * (the finished frame at 1/8, blurred 29 CSS px (GlassRule.GLASS_BLUR), saturate 1.6 by day, 1 at night) is one GPU image for Compose, sent only while the page scrolls
  * or the sky changes; at most one GPU frame in flight.
  *
  * Frames: a new sky converges over 24 jittered frames (shown as it sharpens), its clouds held still (a phone cannot afford the
@@ -73,13 +73,25 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun shown(v: Boolean) = synchronized(Companion) { if (!offscreen && v != isShown) { isShown = v; visiblePages += if (v) 1 else -1 } }
     /** A new sky (or hour, season, seed). [fade]: the X1 transition: the picture on screen holds until the new sky is complete
      *  (live: converged; baked: decoded), then fades out over 1.8 s (1.2 s with reduced motion). */
-    fun set(i: SceneParams.Input, fade: Boolean = false) { input = i; inputFade = fade; inputGen++; poke() }
+    fun set(i: SceneParams.Input, fade: Boolean = false, day: com.jcwear.coach.domain.sky.DaySky? = null) { input = i; inputDay = day; inputFade = fade; inputGen++; poke() }
+    /** BL1: the day's body sky behind [input] (its bake set, and whether the bakes show this hour); null: [input]'s sky alone. */
+    @Volatile private var inputDay: com.jcwear.coach.domain.sky.DaySky? = null
     @Volatile private var inputFade = false
     /** The tilt parallax: the page feeds the phone's angles ([Tilt.onAngles]); the renderer steps the spring on its full frames. */
     val tilt = Tilt()
     /** Reduced motion (the system's "remove animations"): the page sets it with [live] off; transitions become a 1.2 s fade. */
     @Volatile var reduceMotion = false
     /** The page's scroll in CSS px (412 wide): SC1 lifts and blurs the land. */
+    /**
+     * The finished frame at 1/4 for the glass rule (lock plan §3: the renderer reports what lies under the cards), with the hour it
+     * shows. Sent on the renderer's thread once a new sky is complete (converged, decoded, faded in) and then once a minute, at rest
+     * only (scroll 0: the rule's areas are the page at rest). Keep the callback short: hand the frame to another thread.
+     */
+    /** The glass's saturation: 1.6 under day glass, 1 under night glass (G2). A change re-sends the glass image. */
+    fun setGlassSaturation(v: Float) { if (v != glassSat) { glassSat = v; glassDirty = true; poke() } }
+    @Volatile private var glassSat = 1.6f
+    @Volatile private var glassDirty = false
+    @Volatile var onSample: ((com.jcwear.coach.domain.sky.GlassRule.Frame, Double) -> Unit)? = null
     fun setScroll(css: Float) { if (css != scrollCss) { scrollCss = css; poke() } }
     private fun poke() = synchronized(wake) { wake.notifyAll() }
 
@@ -213,11 +225,33 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun u1i(p: Int, n: String, v: Int) = GLES30.glUniform1i(loc(p, n), v)
 
     // ---------------------------------------------------------------- the scene
-    private var pSky = 0; private var pLand = 0; private var pD = 0; private var pB = 0; private var pBl = 0; private var pF = 0; private var pC = 0; private var pR = 0; private var pG = 0; private var pX = 0
+    private var pSky = 0; private var pLand = 0; private var pD = 0; private var pB = 0; private var pBl = 0; private var pF = 0; private var pC = 0; private var pR = 0; private var pG = 0; private var pX = 0; private var pSB = 0
     private lateinit var slices: List<Tgt>; private lateinit var acc: Tgt; private lateinit var a: Tgt; private lateinit var b: Tgt
     private lateinit var c: Tgt; private lateinit var d: Tgt; private lateinit var r: Tgt; private lateinit var fin: Tgt; private lateinit var old: Tgt
     private lateinit var g2: Tgt; private lateinit var g4: Tgt; private lateinit var g8: Tgt; private lateinit var g8b: Tgt
+    private lateinit var sb4: Tgt; private lateinit var sb4t: Tgt; private lateinit var g16: Tgt; private lateinit var g16b: Tgt
     private var margin = 0
+    private lateinit var smp: Tgt
+    private var sampleWanted = false; private var sampledAt = 0L
+    /** [onSample] when one is due: the sky complete, no fade running, the page at rest. glReadPixels waits for the GPU (once a minute). */
+    private fun maybeSample(scroll: Float) {
+        val cb = onSample ?: return
+        if (!converged || trn != null || scroll != 0f || !(sampleWanted || ms(sampledAt) > 60_000)) return
+        val hour = input?.hour ?: return
+        val t = now()
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fin.f); GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, smp.f)
+        GLES30.glBlitFramebuffer(0, 0, W, H, 0, 0, smp.w, smp.h, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_LINEAR)
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, smp.f)
+        val buf = ByteBuffer.allocateDirect(smp.w * smp.h * 4).order(ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, smp.w, smp.h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        val px = IntArray(smp.w * smp.h)
+        for (y in 0 until smp.h) { val row = (smp.h - 1 - y) * smp.w * 4   // GL rows run bottom-up; the frame is top row first
+            for (x in 0 until smp.w) { val o = row + x * 4
+                px[y * smp.w + x] = ((buf.get(o).toInt() and 0xFF) shl 16) or ((buf.get(o + 1).toInt() and 0xFF) shl 8) or (buf.get(o + 2).toInt() and 0xFF) } }
+        sampleWanted = false; sampledAt = now()
+        Log.i(TAG, "sample for the glass: ${smp.w}x${smp.h} at %.2f h in %.1f ms".format(hour, ms(t)))
+        cb(com.jcwear.coach.domain.sky.GlassRule.Frame(px, smp.w, smp.h), hour)
+    }
     /** The near-cloud slice's drift room (72 CSS px): rendered and baked, slid into once shown (the prototype's DRIFT_ROOM). */
     private val E = Math.round(72 * dpr)
     private val t0 = System.nanoTime()
@@ -236,7 +270,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         noise()
         val (s, l) = scenePrograms(); pSky = s; pLand = l
         pB = program(asset("BRIGHT.glsl"), "BRIGHT"); pBl = program(asset("BLUR.glsl"), "BLUR"); pF = program(asset("FINAL.glsl"), "FINAL")
-        pC = program(asset("COMPOSE.glsl"), "COMPOSE"); pR = program(asset("RAYS.glsl"), "RAYS"); pG = program(GLASS, "GLASS")
+        pC = program(asset("COMPOSE.glsl"), "COMPOSE"); pR = program(asset("RAYS.glsl"), "RAYS"); pG = program(GLASS, "GLASS"); pSB = program(SKYBLUR, "SKYBLUR")
         pD = program(asset("DECODE.glsl"), "DECODE"); pX = program(asset("XF.glsl"), "XF")
         // the scene's samplers: noise 0-2, trees 15 (as the prototype)
         listOf(pSky, pLand).forEach { p -> GLES30.glUseProgram(p); u1i(p, "uShape", 0); u1i(p, "uDetail", 1); u1i(p, "uWeather", 2); u1i(p, "uTreeTex", 15) }
@@ -246,6 +280,8 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         acc = target(W, H); val q = { n: Int -> intArrayOf(maxOf(1, (W + n - 1) / n), maxOf(1, (H + n - 1) / n)) }
         a = target(q(4)[0], q(4)[1]); b = target(q(4)[0], q(4)[1]); c = target(q(16)[0], q(16)[1]); d = target(q(16)[0], q(16)[1]); r = target(q(4)[0], q(4)[1])
         fin = target(W, H, null, "u8"); old = target(W, H, null, "u8")
+        smp = target(W / 4, H / 4, null, "u8")
+        sb4 = target(W / 4, H / 4, null, "u8"); sb4t = target(W / 4, H / 4, null, "u8"); g16 = target(W / 16, H / 16, null, "u8"); g16b = target(W / 16, H / 16, null, "u8")
         g2 = target(W / 2, H / 2, null, "u8"); g4 = target(W / 4, H / 4, null, "u8"); g8 = target(GW, GH, null, "u8"); g8b = target(GW, GH, null, "u8")
         Log.i(TAG, "init ${"%.0f".format(ms(tAll))} ms (half-float targets $halfFloat)")
     }
@@ -340,6 +376,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         val sc = maxOf(0f, scroll); val kS = minOf(1f, sc / 200f)
         if (kS > 0f && mipDirty) mips()
         u1(pC, "uScrK", kS); u1(pC, "uLift", .15f * minOf(sc, 200f) * dpr)
+        skyT = 1f - (1f - kS) * (1f - kS)
         if (!live) u1(pC, "uBirds", 0f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         if (band) GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
@@ -367,23 +404,50 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             u2(pF, "uRes", W.toFloat(), H.toFloat()); u1(pF, "uT", secs() % 100f)
         }
     }
-    /** The glass's backdrop: the finished frame at 1/8, blurred to CSS blur(22px) at this dpr, saturate(1.6). */
-    private fun glass() {
+    /**
+     * The blur pyramid, from the finished frame: g2, g4, g8 plain downsamples; while the page is scrolled also sb4 (the frame
+     * blurred [SKY_BLUR1] CSS px, at 1/4) and g16 (blurred [SKY_BLUR2], at 1/16) for the sky's scroll blur (SG1).
+     */
+    private fun pyramid(skyBlur: Boolean) {
         val down = { src: Tgt, dst: Tgt -> pass(pB, dst, src) { u2(pB, "uDst", dst.w.toFloat(), dst.h.toFloat()); u2(pB, "uSrcTexel", .5f / src.w, .5f / src.h); u1(pB, "uTh", -10f) } }
         down(fin, g2); down(g2, g4); down(g4, g8)
-        val kk = (22f * dpr / 8f) / (1.64f * Math.sqrt(2.0).toFloat())   // 22 CSS px as sigma at 1/8; the 5-tap blur is sigma ~1.64 per pass
+        if (skyBlur) {
+            // sigma in the level's px; the 9-tap blur is sigma ~1.64 per pass at k 1, so k = sigma / (1.64 sqrt(passes))
+            val k1 = (SKY_BLUR1 * dpr / 4f) / (1.64f * Math.sqrt(2.0).toFloat())
+            blur(g4, sb4t, sb4, k1); blur(sb4, sb4t, sb4, k1)
+            down(g8, g16)
+            val k2 = (SKY_BLUR2 * dpr / 16f) / (1.64f * 2f)
+            repeat(4) { blur(g16, g16b, g16, k2) }
+        }
+    }
+    /** The glass's backdrop: g8 blurred to CSS blur(29px) at this dpr, toward the sky's own scroll blur as the page scrolls (a card
+     *  is never sharper than the sky beside it), saturated as the glass mode asks (1.6 day, 1 night). */
+    private fun glass(skyT: Float) {
+        val kk = (com.jcwear.coach.domain.sky.GlassRule.GLASS_BLUR.toFloat() * dpr / 8f) / (1.64f * Math.sqrt(2.0).toFloat())   // GlassRule.GLASS_BLUR CSS px as sigma at 1/8 (the rule measures the same blur)
         blur(g8, g8b, g8, kk); blur(g8, g8b, g8, kk)
         EGL14.eglMakeCurrent(dpy, glassSurf, glassSurf, eglCtx); vpW = GW; vpH = GH
-        pass(pG, null, g8) { u2(pG, "uDst", GW.toFloat(), GH.toFloat()); u1(pG, "uSat", 1.6f) }
+        pass(pG, null, g8) { u2(pG, "uDst", GW.toFloat(), GH.toFloat()); u1(pG, "uSat", glassSat)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE4); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, g16.t); u1i(pG, "uB2", 4)
+            u1(pG, "uMix", if (skyT > SKY_SPLIT) (skyT - SKY_SPLIT) / (1f - SKY_SPLIT) else 0f) }
         EGL14.eglSwapBuffers(dpy, glassSurf)
         vpW = W; vpH = H
     }
+    /** SG1: how far the sky is blurred, 0..1 (eased over the first 200 CSS px of scroll, as SC1's land). */
+    private var skyT = 0f
     private fun present(withGlass: Boolean) {
+        val t = skyT
+        if (withGlass || t > 0f) pyramid(t > 0f)
         EGL14.eglMakeCurrent(dpy, sceneSurf, sceneSurf, eglCtx)
-        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fin.f); GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
-        GLES30.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST)
+        if (t > 0f) {
+            pass(pSB, null, fin) { u2(pSB, "uDst", W.toFloat(), H.toFloat()); u1(pSB, "uT", t); u1(pSB, "uSplit", SKY_SPLIT)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE4); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sb4.t); u1i(pSB, "uB1", 4)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE5); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, g16.t); u1i(pSB, "uB2", 5) }
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fin.f); GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
+            GLES30.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST)
+        }
         EGL14.eglSwapBuffers(dpy, sceneSurf)
-        if (withGlass) glass()
+        if (withGlass) glass(t)
         EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
     }
 
@@ -444,38 +508,45 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             if (g != gen) {   // a new sky or hour: baked when the two keyframes around the hour are, else live
                 val i = input
                 if (i == null) { idle(); continue }
-                gen = g; val fade = inputFade && converged
+                gen = g; val fade = inputFade && converged; sampleWanted = true
                 val next = SceneParams.build(i.copy(dpr = dpr.toDouble(), w = W, h = H, live = live, scroll = 0.0))
-                val dir = SkyBakes.dir(ctx, SkyBakes.key(ctx, i.sky, i.seed, W, H)); val (a, b, w) = SceneParams.bracket(i.hour)
-                if (halfFloat && SkyBakes.has(dir, a) && SkyBakes.has(dir, b)) {
+                val day = inputDay; val setId = day?.id ?: i.sky.toString()
+                val dir = SkyBakes.dir(ctx, SkyBakes.key(ctx, setId, i.seed, W, H)); val (a, b, w) = SceneParams.bracket(i.hour)
+                // baked when both keyframes are, and (BL1) the hour's sky is the baked one: an afternoon ahead of pace builds
+                // cumulus the bakes do not have, so it renders live
+                if (halfFloat && SkyBakes.has(dir, a) && SkyBakes.has(dir, b) && day?.bakeable(i.hour) != false) {
                     if (fade) snapshot()
-                    prm = next; want = Want(dir, a, b, w.toFloat()); playingBaked = true; liveIn = null
+                    prm = next; want = Want(dir, a, b, w.toFloat()); playingBaked = true; liveIn = null; liveSet = null
                 } else {
                     want = null
                     // the same sky within ten minutes of the hour converged: keep it (a live re-render is ~8 s of full GPU)
-                    val keep = !playingBaked && liveIn?.let { it.sky == i.sky && it.seed == i.seed && Math.abs(it.hour - i.hour) < 1.0 / 6 } == true
-                    if (!keep) { if (fade) snapshot(); prm = next; k = 0; converged = false; sceneT = 40f; driftT0 = 0L; liveIn = i; playingBaked = false; Log.i(TAG, "live: no bake for ${i.hour} (${dir.name})") }
+                    // (BL1: a body sky changes a little every minute, fog and cloud building, so the same day counts as the same sky)
+                    val keep = !playingBaked && liveIn?.let { (it.sky == i.sky || (day != null && liveSet == day.id)) && it.seed == i.seed && Math.abs(it.hour - i.hour) < 1.0 / 6 } == true
+                    if (!keep) { if (fade) snapshot(); prm = next; k = 0; converged = false; sceneT = 40f; driftT0 = 0L; liveIn = i; liveSet = day?.id; playingBaked = false
+                        Log.i(TAG, "live: ${if (day?.bakeable(i.hour) == false) "activity builds cloud" else "no bake"} at ${i.hour} (${dir.name})") }
                 }
             }
             // SC1's lift, blur and fade are complete at 200 CSS px: past it a scroll changes nothing the renderer draws (RP2)
             val sc = if (mode > 0) scrollCss.coerceIn(0f, 200f) else scrollCss; val moved = sc != lastScroll
             val wb = want
             if (wb != null) {
-                if (bakedStep(wb)) { frame(sc, withGlass = true); lastScroll = sc; last = now(); continue }
+                if (bakedStep(wb)) { frame(sc, withGlass = true); lastScroll = sc; last = now(); maybeSample(sc); continue }
                 if (!converged) { Thread.sleep(4); continue }                // loading, and nothing on screen yet
             } else if (k < 24) {
                 accumulate()
                 frame(sc, withGlass = true); lastScroll = sc; last = now()
-                if (k == 24) { converged = true; driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }; Log.i(TAG, "converged") }
+                if (k == 24) { converged = true; driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }; Log.i(TAG, "converged"); maybeSample(sc) }
                 continue
             }
             val fading = trn?.let { it.t0 != 0L } == true                    // a fade runs at the display's rate
             val due = (live && ms(last) >= 1000.0 / 30) || fading
-            if (!moved && !due) { if (live) Thread.sleep(2) else idle(); continue }
+            val glassNow = glassDirty; glassDirty = false
+            if (!moved && !due && !glassNow) { maybeSample(sc); if (live) Thread.sleep(2) else idle(); continue }
             // at rest the cards sit on the flat page (T8): their backdrop only changes while the page scrolls. A scroll between the
             // live layer's full frames re-composites the scroll band only (RP2); `last` times the full frames
             val band = mode == 1 && !due
-            frame(sc, withGlass = moved, band = band); lastScroll = sc; if (!band) last = now()
+            frame(sc, withGlass = moved || glassNow, band = band); lastScroll = sc; if (!band) last = now()
+            if (!band) maybeSample(sc)
         }
     }
     private fun idle() = synchronized(wake) { wake.wait(250) }
@@ -483,7 +554,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     // ---------------------------------------------------------------- bakes: play (RP3)
     private class Want(val dir: File, val a: Double, val b: Double, val w: Float)
     private var want: Want? = null
-    private var liveIn: SceneParams.Input? = null
+    private var liveIn: SceneParams.Input? = null; private var liveSet: String? = null
     private val loader = Executors.newSingleThreadExecutor()
     /** Keyframes on the GPU: set/hour -> 8 textures (colour and aux per slice), at most the two in use. */
     private val resident = HashMap<String, IntArray>()
@@ -551,16 +622,18 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
      * the GPU most of the time (the prototype's renderSliced), then is encoded and written. Blocks the caller; [stop] is polled
      * between bands (false returned: stopped, the finished keyframes kept). [inp].doy is the day's start; the hour is added.
      */
-    fun bake(key: SkyBakes.Key, inp: SceneParams.Input, hours: List<Double>, budgetMs: Double, gapMs: Long, stop: () -> Boolean, each: (KeyframeStat) -> Unit): Boolean {
+    fun bake(key: SkyBakes.Key, inp: SceneParams.Input, hours: List<Double>, budgetMs: Double, gapMs: Long, stop: () -> Boolean,
+             skyAt: (Double) -> com.jcwear.coach.domain.sky.SkyState = { inp.sky }, each: (KeyframeStat) -> Unit): Boolean {
         check(offscreen) { "bake needs an offscreen renderer" }
         val done = CountDownLatch(1); var ok = false; var err: Throwable? = null
         h.post {
-            try { if (!::dpy.isInitialized) init(null); check(halfFloat) { "no half-float targets: bakes need them" }; ok = bakeOn(key, inp, hours, budgetMs, gapMs, stop, each) }
+            try { if (!::dpy.isInitialized) init(null); check(halfFloat) { "no half-float targets: bakes need them" }; ok = bakeOn(key, inp, hours, budgetMs, gapMs, stop, skyAt, each) }
             catch (t: Throwable) { err = t } finally { done.countDown() }
         }
         done.await(); err?.let { throw it }; return ok
     }
-    private fun bakeOn(key: SkyBakes.Key, inp: SceneParams.Input, hours: List<Double>, budgetMs: Double, gapMs: Long, stop: () -> Boolean, each: (KeyframeStat) -> Unit): Boolean {
+    private fun bakeOn(key: SkyBakes.Key, inp: SceneParams.Input, hours: List<Double>, budgetMs: Double, gapMs: Long, stop: () -> Boolean,
+                       skyAt: (Double) -> com.jcwear.coach.domain.sky.SkyState, each: (KeyframeStat) -> Unit): Boolean {
         val dir = SkyBakes.dir(ctx, key); dir.mkdirs()
         val pE = program(asset("ENCODE.glsl"), "ENCODE")
         val outs = HashMap<Int, Tgt>(); val px = ByteBuffer.allocateDirect(slices.maxOf { it.w * it.h * 4 }).order(ByteOrder.nativeOrder())
@@ -568,7 +641,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         for (hr in hours) {
             if (SkyBakes.has(dir, hr)) continue
             val t = now(); var gpu = 0.0
-            prm = SceneParams.build(inp.copy(hour = hr, doy = inp.doy + hr / 24, dpr = dpr.toDouble(), w = W, h = H, live = false, bake = true, scroll = 0.0))
+            prm = SceneParams.build(inp.copy(sky = skyAt(hr), hour = hr, doy = inp.doy + hr / 24, dpr = dpr.toDouble(), w = W, h = H, live = false, bake = true, scroll = 0.0))
             sceneT = 40f; k = 0
             while (k < 24) {
                 frameUniforms()
@@ -629,9 +702,20 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         private const val BAND_BOT = .61f
         const val VERT = "#version 300 es\nin vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }"
         // CSS saturate(s) (Filter Effects feColorMatrix), on the sRGB values
+        /** SG1: the sky's scroll blur: amount 0..1 goes sharp -> SKY_BLUR1 (to uSplit) -> SKY_BLUR2, dithered (8-bit levels upsampled band on OLED). */
+        const val SKY_BLUR1 = 10f
+        const val SKY_BLUR2 = 48f
+        const val SKY_SPLIT = .35f
+        const val SKYBLUR = """#version 300 es
+precision highp float; uniform sampler2D uSrc, uB1, uB2; uniform vec2 uDst; uniform float uT, uSplit; out vec4 o;
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+void main(){ vec2 uv = gl_FragCoord.xy/uDst;
+  vec3 a = texture(uSrc, uv).rgb, b = texture(uB1, uv).rgb, c = texture(uB2, uv).rgb;
+  vec3 r = uT < uSplit ? mix(a, b, uT/uSplit) : mix(b, c, (uT - uSplit)/(1. - uSplit));
+  o = vec4(r + (hash(gl_FragCoord.xy) - .5)/255.*step(uSplit*.5, uT), 1.); }"""
         const val GLASS = """#version 300 es
-precision highp float; uniform sampler2D uSrc; uniform vec2 uDst; uniform float uSat; out vec4 o;
-void main(){ vec3 c = texture(uSrc, gl_FragCoord.xy/uDst).rgb; float s = uSat;
+precision highp float; uniform sampler2D uSrc, uB2; uniform vec2 uDst; uniform float uSat, uMix; out vec4 o;
+void main(){ vec2 uv = gl_FragCoord.xy/uDst; vec3 c = mix(texture(uSrc, uv).rgb, texture(uB2, uv).rgb, uMix); float s = uSat;
   mat3 m = mat3(.213 + .787*s, .213 - .213*s, .213 - .213*s,  .715 - .715*s, .715 + .285*s, .715 - .715*s,  .072 - .072*s, .072 - .072*s, .072 + .928*s);
   o = vec4(clamp(m*c, 0., 1.), 1.); }"""
     }

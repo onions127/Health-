@@ -86,11 +86,11 @@ class ThemeContrastTest {
         "surfaceContainerHighest" to c.surfaceContainerHighest
     )
 
-    /** R6.1: colour literals live in HealthColors only (Gradle runs unit tests from the module dir). */
+    /** R6.1: colour literals live in HealthColors and SkyColors only (Gradle runs unit tests from the module dir). */
     @Test
     fun noRawColourOutsideTokens() {
         val raw = java.io.File("src/main/java/com/jcwear/coach/ui").walkTopDown().filter { it.isFile }
-            .filter { it.name != "DashboardModels.kt" && "Color(0x" in it.readText() }.map { it.name }.toList()
+            .filter { it.name !in setOf("DashboardModels.kt", "SkyTokens.kt") && "Color(0x" in it.readText() }.map { it.name }.toList()
         assertEquals(emptyList<String>(), raw)
     }
 }

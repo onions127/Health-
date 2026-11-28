@@ -78,7 +78,7 @@ class DashboardStateGoldenTest {
         for (d in 20 downTo 0) {
             val date = today.minusDays(d.toLong())
             val day = date.toString()
-            hrv += HrvRecord("${day}T06:30:00", 55 + d % 7, 1, 52 + d % 3, 30, 0, 0, "fixture")
+            hrv += HrvRecord("${day}T03:30:00", 55 + d % 7, 1, 52 + d % 3, 30, 0, 0, "fixture")
             hr += HrRecord("${day}T04:00:00", 50 + d % 4, "fixture")
             hr += HrRecord("${day}T14:00:00", 80 + d % 9, "fixture")
             spo2 += Spo2Record("${day}T03:00:00", 95 + d % 4, "fixture")

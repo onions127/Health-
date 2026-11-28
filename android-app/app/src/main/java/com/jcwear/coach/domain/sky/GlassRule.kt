@@ -13,9 +13,9 @@ import kotlin.math.roundToInt
  * How strong the glass is and which ink the text takes, measured over the frame the sky renderer just drew
  * (design rounds G2, G3, DD1, CO3, PD1, VP1; "contrast is measured, never estimated").
  *
- * For each glass area the rule finds the weakest point under the text: the scene blurred 22 px (as the glass blurs it),
+ * For each glass area the rule finds the weakest point under the text: the scene blurred as the glass blurs it ([GLASS_BLUR]),
  * saturated (1.6 under white day glass, 1 under the night glass), with the glass tint laid over it at strength `a`.
- * Each mode's glass is only as strong as the [FLOOR] needs (+ a small margin), never under 22%; the mode is the one
+ * Each mode's glass is only as strong as the [FLOOR] needs (+ a small margin), never under 22%, and strong enough for the good/bad words on it (TR2); the mode is the one
  * that needs less glass. Sky text (no glass) takes the ink that needs the weaker veil; a veil is laid only when one is
  * needed (the ink-swap minutes around 20:00 and 05:45). The top-right button takes the first fill that reaches 3.1:1.
  *
@@ -25,7 +25,8 @@ import kotlin.math.roundToInt
 object GlassRule {
     const val FLOOR = 3.0
     private const val STEP = 4          // sample every 4 frame units
-    private const val BLUR = 22.0       // the glass blur, frame units
+    /** The glass blur, frame units (CSS px as sigma): 22 in the prototype (G2), 29 in the app (SG1, the user: "about 30% more blurry"). */
+    const val GLASS_BLUR = 29.0
     private const val SAT_DAY = 1.6
     private const val SAT_NIGHT = 1.0
     private const val MIN_ALPHA = 0.22
@@ -45,13 +46,27 @@ object GlassRule {
 
     enum class Mode { DAY, NIGHT }
 
+    /** Good/bad colour on the glass (TR2; the word is always there too): day, the darker dusk pair, night. */
+    data class Tone(val good: Int, val bad: Int)
+    val TONE_DAY = Tone(0x17703C, 0xB23A2E)
+    val TONE_DUSK = Tone(0x0E5A2C, 0x8A2A20)
+    val TONE_NIGHT = Tone(0x7BE3A4, 0xFFA095)
+
+    /**
+     * The glass mode the design pins by the clock (DD1, TW1): white day glass and dark ink from 05:45 to 20:00, dawn and dusk
+     * included; outside it the frame decides (night glass on every measured night). The two ink-swap minutes are 05:45 and 20:00.
+     */
+    fun pinnedMode(hour: Double): Mode? = if (hour >= 5.75 && hour < 20.0) Mode.DAY else null
+
     data class Decision(
         val mode: Mode, val tint: Int, val alpha: Double, val ink: Ink, val navAlpha: Double,
         val needDay: Double, val needNight: Double,
         val skyMode: Mode, val skyInk: Ink, val veilTint: Int, val veilAlpha: Double,
-        val button: Fill?, val pageL: Double,
+        val button: Fill?, val pageL: Double, val tone: Tone,
         /** Measured at the chosen strengths: weakest card text (primary, secondary), nav text, sky text, button. */
-        val cardPrimary: Double, val cardSecondary: Double, val navSecondary: Double, val sky: Double, val buttonContrast: Double?
+        val cardPrimary: Double, val cardSecondary: Double, val navSecondary: Double, val sky: Double, val buttonContrast: Double?,
+        /** The weakest good and bad colour over the glass, at the chosen strength. */
+        val goodContrast: Double, val badContrast: Double
     )
 
     /** A frame from the renderer: packed 0xRRGGBB (alpha ignored), row-major, top row first. */
@@ -152,11 +167,12 @@ object GlassRule {
     /**
      * Decide the glass for this frame. [cards] are the glass areas holding text, [nav] the tab bar, [skyText] the text
      * straight on the sky, [button] the top-right button over the sky (if any). [forceMode] / [forceAlpha] pin the
-     * glass where the design pins it (the dusk rule: white glass at dusk, DD1).
+     * glass where the design pins it (the dusk rule: white glass at dusk, DD1). [goodBad]: the page shows good/bad colour on
+     * its glass, so the glass also grows until that pair holds the floor (pages without it, as Coach, pass false).
      */
     fun decide(
         frame: Frame, cards: List<Rect>, nav: Rect?, skyText: List<Rect>, button: Rect? = Rect(250, 40, 392, 88),
-        floor: Double = FLOOR, forceMode: Mode? = null, forceAlpha: Double? = null
+        floor: Double = FLOOR, forceMode: Mode? = null, forceAlpha: Double? = null, goodBad: Boolean = true, blur: Double = GLASS_BLUR
     ): Decision {
         val raw = sample(frame)
         // the page under the cards: mean linear colour of five rows (y .45 … .85), every 4th pixel
@@ -170,8 +186,8 @@ object GlassRule {
         val pageL = lStar(.2126 * pg[0] + .7152 * pg[1] + .0722 * pg[2])
         val darkT = landTint(pg)
 
-        val dayGrid = blurred(raw, BLUR, SAT_DAY)
-        val nightGrid = blurred(raw, BLUR, SAT_NIGHT)
+        val dayGrid = blurred(raw, blur, SAT_DAY)
+        val nightGrid = blurred(raw, blur, SAT_NIGHT)
         val skyGrid = blurred(raw, 0.0, 1.0)
 
         val nl = need(dayGrid, cards, INK_DAY.secondary, WHITE, floor)
@@ -180,7 +196,14 @@ object GlassRule {
         val tint = if (mode == Mode.DAY) WHITE else darkT
         val grid = if (mode == Mode.DAY) dayGrid else nightGrid
         val ink = if (mode == Mode.DAY) INK_DAY else INK_NIGHT
-        val a = forceAlpha ?: max(MIN_ALPHA, (if (mode == Mode.DAY) nl else nd) + .02)
+        val a0 = forceAlpha ?: max(MIN_ALPHA, (if (mode == Mode.DAY) nl else nd) + .02)
+        // good/bad (TR2) are text too: night colours on night glass; by day the day pair while it holds the floor over this glass,
+        // else the darker dusk pair. If the pair still falls short, the glass grows until it holds (DD1 measured dusk at 34%).
+        // (A grey noon can take the dusk pair too: here the frame decides, not the clock.)
+        fun holds(t: Tone, at: Double) = worst(grid, cards, t.good, at, tint) >= floor && worst(grid, cards, t.bad, at, tint) >= floor
+        val tone = when { mode == Mode.NIGHT -> TONE_NIGHT; holds(TONE_DAY, a0) -> TONE_DAY; else -> TONE_DUSK }
+        val a = if (forceAlpha != null || !goodBad || holds(tone, a0)) a0 else
+            min(.95, max(a0, max(need(grid, cards, tone.good, tint, floor), need(grid, cards, tone.bad, tint, floor)) + .02))
         val navA = nav?.let { max(MIN_NAV, need(grid, listOf(it), ink.secondary, tint, floor) + .02) } ?: MIN_NAV
 
         val sl = need(skyGrid, skyText, INK_DAY.sky, WHITE, floor)
@@ -198,10 +221,11 @@ object GlassRule {
             btn = BUTTON_FILLS[bi]; btnC = bc[bi]
         }
         return Decision(
-            mode, tint, r2(a), ink, r2(navA), r2(nl), r2(nd), skyMode, skyInk, veilT, r2(veilA), btn, pageL,
+            mode, tint, r2(a), ink, r2(navA), r2(nl), r2(nd), skyMode, skyInk, veilT, r2(veilA), btn, pageL, tone,
             cardPrimary = worst(grid, cards, ink.primary, a, tint), cardSecondary = worst(grid, cards, ink.secondary, a, tint),
             navSecondary = nav?.let { worst(grid, listOf(it), ink.secondary, navA, tint) } ?: 0.0,
-            sky = worst(skyGrid, skyText, skyInk.sky, veilA, veilT), buttonContrast = btnC
+            sky = worst(skyGrid, skyText, skyInk.sky, veilA, veilT), buttonContrast = btnC,
+            goodContrast = worst(grid, cards, tone.good, a, tint), badContrast = worst(grid, cards, tone.bad, a, tint)
         )
     }
 }

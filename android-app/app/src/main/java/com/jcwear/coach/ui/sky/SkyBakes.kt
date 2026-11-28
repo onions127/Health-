@@ -27,7 +27,8 @@ import java.util.zip.InflaterInputStream
 object SkyBakes {
     private const val FMT = 1
 
-    data class Key(val sky: SkyState, val day: Int, val w: Int, val h: Int, val shader: String) {
+    /** [sky]: the set's sky identity, a [com.jcwear.coach.domain.sky.DaySky.id] (the day's baked sky at every keyframe, BL1). */
+    data class Key(val sky: String, val day: Int, val w: Int, val h: Int, val shader: String) {
         val id: String get() = "$day-" + sha1("$sky|$w|$h|$shader|$FMT").take(12)
     }
 
@@ -37,7 +38,7 @@ object SkyBakes {
     fun shader(ctx: Context): String = shaderV ?: sha1(listOf("SKY", "LAND", "ENCODE").joinToString("") {
         ctx.assets.open("sky/$it.glsl").bufferedReader().readText() }).take(12).also { shaderV = it }
 
-    fun key(ctx: Context, sky: SkyState, day: Int, w: Int, h: Int) = Key(sky, day, w, h, shader(ctx))
+    fun key(ctx: Context, sky: String, day: Int, w: Int, h: Int) = Key(sky, day, w, h, shader(ctx))
     private fun root(ctx: Context) = File(ctx.filesDir, "sky-bakes")
     fun dir(ctx: Context, k: Key) = File(root(ctx), k.id)
     private fun hourName(h: Double) = "%05.2f".format(java.util.Locale.ROOT, h)
@@ -56,15 +57,30 @@ object SkyBakes {
             if (day == null || day < today || (day == k.day && d.name != k.id)) d.deleteRecursively()
         }
         dir(ctx, k).mkdirs()
-        File(dir(ctx, k), "set.txt").writeText("${k.sky}\nday ${k.day}, frame ${k.w}x${k.h}, shader ${k.shader}, format $FMT\n")
+        File(dir(ctx, k), "set.txt").writeText("${k.sky.replace("|", "\n")}\nday ${k.day}, frame ${k.w}x${k.h}, shader ${k.shader}, format $FMT\n")
     }
 
     // ---------------------------------------------------------------- the last sky shown, for the nightly bake
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("sky_bakes", Context.MODE_PRIVATE)
-    /** What the nightly bake needs from the screen: today's readiness (the likely sky tomorrow) and the frame it is drawn at. */
-    fun remember(ctx: Context, readiness: Int?, w: Int, h: Int) =
-        prefs(ctx).edit().putInt("readiness", readiness ?: -1).putInt("w", w).putInt("h", h).apply()
-    fun lastReadiness(ctx: Context): Int? = prefs(ctx).getInt("readiness", -1).takeIf { it >= 0 }
+    /** What the bakes need from the screen besides the body ([settle]): the frame it is drawn at. */
+    fun remember(ctx: Context, w: Int, h: Int) = prefs(ctx).edit().putInt("w", w).putInt("h", h).apply()
+    /**
+     * The body today's sky is drawn from (BL1): the one first shown today, kept while later syncs only nudge it
+     * ([com.jcwear.coach.domain.sky.DaySky.material]); [body] replaces it on a material change or a new day. Remembered for the bakes.
+     */
+    fun settle(ctx: Context, body: com.jcwear.coach.domain.sky.BodyInputs, day: Int): com.jcwear.coach.domain.sky.BodyInputs {
+        val p = prefs(ctx)
+        val prev = if (p.getInt("bodyDay", -1) == day) p.getString("body", null)?.let(com.jcwear.coach.domain.sky.DaySky::decode) else null
+        // kept, with today's activity (the live layer: cumulus building ahead of pace)
+        if (prev != null && !com.jcwear.coach.domain.sky.DaySky.material(prev, body))
+            return prev.copy(steps = body.steps, stepsUsual = body.stepsUsual, strain = body.strain, strainUsual = body.strainUsual)
+        p.edit().putString("body", com.jcwear.coach.domain.sky.DaySky.encode(body)).putInt("bodyDay", day).apply()
+        return body
+    }
+    /** The last body shown (RP3's sets remembered a readiness only: read as that body). */
+    fun lastBody(ctx: Context): com.jcwear.coach.domain.sky.BodyInputs? = prefs(ctx).let { p ->
+        p.getString("body", null)?.let(com.jcwear.coach.domain.sky.DaySky::decode)
+            ?: p.getInt("readiness", -1).takeIf { it >= 0 }?.let { com.jcwear.coach.domain.sky.BodyInputs(readiness = it.toDouble()) } }
     fun lastFrame(ctx: Context): Pair<Int, Int>? = prefs(ctx).let { p -> if (p.contains("w")) p.getInt("w", 824) to p.getInt("h", 1830) else null }
 
     // ---------------------------------------------------------------- the image files

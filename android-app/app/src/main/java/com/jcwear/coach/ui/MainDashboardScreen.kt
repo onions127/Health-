@@ -207,13 +207,31 @@ fun MainDashboardScreen(
 
     CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits)) {
     WeightLogScope(viewModel, days, settings.weightKg) {
+    // lock plan step 5: with "Sky (preview)" on, Today is drawn on the sky (API 29+; the other tabs keep Instrument until theirs land)
+    val skyToday = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && currentTab == MainTab.TODAY &&
+        viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && activeDetailMetric == null
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(HealthColors.BgDeep)
             .nestedScroll(pullState.nestedScrollConnection)
     ) {
-        Column(
+        if (skyToday && android.os.Build.VERSION.SDK_INT >= 29) com.jcwear.coach.ui.sky.SkyTodayScreen(
+            days = days,
+            check = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,
+            syncFailed = syncPill.first.takeIf { syncPill.second },
+            onSelectTab = { tab -> currentTab = tab },
+            onStartCheck = { checkStep = CheckFlowStep.INTRO },
+            onRetrySync = {
+                when ((syncState as? SyncState.Failed)?.reason) {
+                    SyncFailureReason.PERMISSION_MISSING -> onRequestBlePermissions()
+                    SyncFailureReason.BLUETOOTH_OFF -> context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    else -> syncCoordinator.sync("RETRY")
+                }
+            },
+            onWhy = { activeSheet = ActiveSheet.VERDICT },
+            onOpenMetric = { metricId -> selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId }
+        ) else Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -427,10 +445,10 @@ fun MainDashboardScreen(
             }
         }
 
-        PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        if (!skyToday) PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
 
-        // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings)
-        BottomNavBar(
+        // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings); the sky Today draws its own on glass
+        if (!skyToday) BottomNavBar(
             activeTab = currentTab,
             onSelectTab = { tab ->
                 activeDetailMetric = null

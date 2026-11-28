@@ -1715,3 +1715,88 @@ STOP.
 **Step 3 (the renderer port) is done.** Next: step 4, the design system (DESIGN.md rewrite, tokens, glass components).
 
 STOP.
+
+## SG1 · Sky Glass: the design system in the app (2026-11-28, lock plan §4 step 4)
+
+**Changed:**
+- **`DESIGN.md` rewritten as "Sky Glass"** (Instrument stays on the old screens until the switch goes): scene, hero (no gauge), glass by the hour measured, the 3.0 floor, the moon rule, colour never alone, proportions, type, motion; token tables.
+- **Tokens** (`ui/SkyTokens.kt`): `SkyColors` (day/night glass edges and shadows, inks, good/bad day/dusk/night, the three button fills), `SkyShapes` (radius 26, margin 12, gap 12, the lip at 42%, the 262 rule), `SkyType` (from the boards, system Roboto: Hero 89 Light −0.035 em, HeroWord 23, Measure 30 Light, Value 29 Medium, Title 19 Medium, Body 15, Unit 14, Small 12.5, Label 12). `HealthColors.GlassInk` removed.
+- **The renderer reports its frame** for the glass rule (lock plan §3): the finished frame at 1/4 (206 × 418 on the S21), read once a new sky is complete (converged, decoded, faded in) and then once a minute, at rest only. The glass image's saturation follows the mode (1.6 day, 1 night).
+- **Glass components** (`ui/sky/Glass.kt`): `SkyGlass` (one per page: glass image + `GlassRule.decide` on a worker thread → the look), `Modifier.skyGlass` (the card's window of the blurred sky, tint and strength, the boards' edges: day = ink shadows only; night = 1 px white 10% inset, 8% top highlight, black 12% shadow), `GlassCard`, `GlassTile`, `SkyHero`. The preview page is rebuilt on them.
+- **`GlassRule`:** white day glass pinned 05:45–20:00 (DD1, TW1; outside it the frame decides); good/bad picked by measurement (day pair while it holds 3.0 over the glass, else the dusk pair; night pair on night glass); **the glass also grows until the good/bad words hold the floor** on pages that show them (`goodBad`, Coach passes false).
+
+**Found on the phone:** at 19:45 the glass at the ink's need (27%) held the ink (3.18) but the dusk good/bad pair only 2.87/2.97. With the words counted the rule lands on 33%, 3.17/3.28: DD1's approved 34% and 3.19/3.30, now from the frame. The storm day at 05:20 (PS1) would need 40% for the dusk pair; Coach has no good/bad words, so its parity (22%) is kept with `goodBad = false`.
+
+**Measured on the S21** (fair, readiness 81; `debug.sky.hour` for 19:45 and 23:10):
+| Hour | Glass | Card text | Good / bad | Sky text |
+|---|---|---|---|---|
+| 14:22 | day 22% | 5.55 | 3.68 / 3.56 (day pair) | 3.29 |
+| 19:45 | day 33% | 3.51 | 3.17 / 3.28 (dusk pair) | 3.34 |
+| 23:10 | night 22%, land hue | 9.17 | 8.52 / 6.83 (night pair) | 4.17 |
+- Frame read: 20 ms (72 ms the first time) on the renderer's thread, once a minute; the decision 180–500 ms on a worker.
+- Unit tests: 153, all pass (new: `SkyTokensTest` — no `SkyType` under 12 sp, no literal `.sp` in `ui/sky/`, tokens equal `GlassRule`'s values, proportions; `GlassRuleParityTest` — the tone rule, the pinned hours, good/bad at the floor on all 13 renders).
+
+**Not done here:** the API 26–28 tint-only strength (comes with the first screen that runs there); the hero's word/detail fade on scroll (SC1) comes with Today. Shots: `tools/visual-loop/out/sg1-*.png` (local).
+
+**Next:** step 5, the screens, Today first.
+
+STOP.
+
+**Feedback (the user, 2026-11-28):** "the cards are somewhat over the ground even when pulling them as far down as possible", and the sky behind the glass should be about 30% more blurred; otherwise good.
+- **Cards:** the preview put the first card 24 dp above the 42% line (a stray offset), over the grassy lip. Now it starts at 42%: the shore, the lip and the trunks show above it.
+- **Blur:** 22 → **29** px (`GlassRule.GLASS_BLUR`), in the renderer's glass image and in the rule that measures it (the parity test keeps 22, the prototype's). The prototype boards still draw 22 px.
+- Re-measured on the S21: 14:47 day 22%, card text 5.55, good/bad 3.69/3.57, sky 3.28; 19:45 day 33%, card text 3.52, good/bad 3.17/3.28 (the page under the cards is flat, so more blur barely moves the numbers). 153 tests pass. Shots: `out/sg1-*-lip.png`.
+
+STOP.
+
+**Feedback (the user, 2026-11-28):** "the sky still doesn't blur when you pull the cards up. make it way more blurry". SC1 only blurred the land; the open sky and clouds stayed sharp around the cards.
+- **The whole sky blurs on scroll** (`SkyRenderer.pyramid`, `SKYBLUR`): the finished frame mixes sharp → blurred 10 CSS px (1/4) → 48 px (1/16, four Gaussian passes), eased over the same 200 px as SC1's land, dithered. The glass image mixes toward the 48 px level too, so a card is never sharper than the sky beside it. SC1's lift and fade are unchanged. Only drawn while scrolled (at rest at the top the frame is blitted as before).
+- S21: a short pull (~70 dp) already softens the clouds to shapes; past 200 px no detail is left, no blocks or banding. Scrolling 7.9% janky, p90 29 ms (RP4: 7.0–7.8%, 26–30 ms). Shots `out/sg1-scroll-*.png`.
+- Seen, not fixed (preview only): "‹ Back" is not pinned over the cards; Today gets SC1's pinned header.
+
+STOP.
+
+## TD1 · Today on the sky (2026-11-28, lock plan §4 step 5, first screen)
+
+**Built** (app, behind "Sky (preview)"; API 29+): the Today tab draws on the sky; the other tabs, the metric pages and the morning check stay Instrument until theirs land.
+- **`domain/TodayModel.kt`** (`TodayModels.today`): every word and number of the boards from the app's data: the hero (number, Ready / Steady / Take it easy / Rest, "Readiness · 2 above your normal 81"; FW1 A: "Day N", *Getting to know you*, "Readiness from day 4 · after 3 nights"; "your normal from day 11"), the header line ("✓ Morning check 07:10 · HRV 64 ms", "○ Morning check not done", "Day N with your band"), one card on the lip (a failed sync, then likely illness "Your body may be fighting something · Skin +0.8 °C · resting HR 6 above usual · Why", then the morning check before noon), the week strip ("—" without readiness), the tiles (Sleep with score and "N min more than usual", Steps with the pace, HRV morning check / overnight, Daily score so far today). `bodyInputs()` builds BodySky's body from the app's normals.
+- **`ui/sky/SkyHost.kt`**: the renderer, glass, tilt, the minute clock and scroll in one host (the preview uses it too). **Sky pages draw edge to edge**: the sky behind the status bar and the tab glass behind the gesture bar, as the boards' 412 × 915 frame; status and navigation icons follow the sky ink.
+- **`ui/sky/SkyToday.kt`**: pinned header (date, check line, Log weight with the measured button fill), the hero (word and detail fade over 90 px of scroll, SC1; kept left of x 262 at night), the lip card (buttons on the glass: blue by day, a white pill at dusk and night), the week strip, the tiles, the glass tab bar (the app's four tabs for now; the boards' Sleep tab and Settings' gear come with those screens). Taps open the metric pages; tapping the sky explains it (D4); TalkBack reads the hero and the sky.
+- **Compact tiles (LT1 B) also when the full tiles would run under the tab bar.** The S21 is set to 360 × 780 dp (display zoom), shorter and narrower than the boards' 412 × 915; type stays at its sp sizes (the 12 sp floor), so the page compacts instead of shrinking.
+
+**Measured on the S21** (fair, readiness 81; `debug.sky.hour` for 19:45 and 23:10): 15:04 day glass 22%, card text 5.53, good/bad 3.67/3.55, sky text 3.28; 19:45 day 33%, 3.53, 3.18/3.29, sky 3.33; 23:10 night 22% land hue, 9.08, 8.43/6.76, sky 3.85. Unit tests: 158, all pass (new: `TodayModelTest`).
+
+**Not yet:**
+- **The body's other layers in the sky** (sleep fog, HRV cirrus, activity cumulus, haze/rain): the sky is still the readiness weather, because the bakes are keyed on it; drawing the whole body needs the bake worker to bake the body's sky per keyframe hour. Until then tapping the sky names only the readiness layer (BodySky would have described high cloud that is not drawn).
+- At night on the S21's shorter frame the Log weight pill touches the moon's top (the board had ~30 px between them).
+- The week strip keeps the board's 104 dp; with the phone's larger font scale its last row sits higher than on the board.
+- API 26–28 (tint without blur) not done; Today there stays Instrument.
+Shots: `out/td1-*.png` (local).
+
+STOP.
+
+## BL1 · The body's layers in the app's sky (2026-11-28, lock plan §4 step 5, Today)
+
+**Asked:** draw the body's other layers (TD1 drew only the readiness weather, because the bakes were keyed on it).
+
+**Built:**
+- **`domain/sky/DaySky.kt`**: a day's sky from the body. `liveSky(hour)` = BodySky with everything; `bakeSky(hour)` = BodySky without activity (steps and strain are not known ahead of time); `bakeable(hour)` = the two agree; `id` = the baked sky at every keyframe hour (bodies with the same skies share a set). The prototype never baked body skies (its bakes are per weather preset): this is the app's own.
+- **Bakes keyed on the day's body**: each keyframe hour is baked with `bakeSky(hour)`, so sleep's valley fog is in the morning keyframes and gone by the afternoon, and the renderer's keyframe blend fades it between them; HRV's high cloud and the skin/resting-HR haze or rain are in every keyframe. The page remembers the body (`SkyBakes.remember`, one line in the preferences; RP3's readiness-only preference still reads as that body); the night bake bakes tomorrow's likely sky from it.
+- **Playback**: baked when both keyframes are in and the hour is `bakeable`; an afternoon ahead of the usual pace (cumulus building) renders live, as the lock plan said. A live body sky counts as the same sky for ten minutes (it changes a little every minute), so it re-renders at most every ten minutes, as before.
+- **Today** draws `DaySky(body)`; tapping the sky explains every layer again, and TalkBack reads them. The preview keeps a readiness-only body (its sky is RP3's).
+- **Fixed:** the sky host built two renderers at start (the page is measured once before edge to edge takes effect and again after) and asked for a bake at the stale frame size; the frame size now comes from the whole window.
+
+**Measured on the S21:** today's body (readiness 81, HRV 61 under the normal 63–71, 8 h 44 m asleep) adds high-cloud streaks and no fog. The body set baked with the screen off: 16 keyframes, 10.0–10.5 s each (GPU 7.0 s), 0.86–1.24 MB each, 18 MB in all (RP3's readiness set: 17 MB). One renderer at start (was two). Unit tests: 162, all pass (new `DaySkyTest`: the stored body round-trips; short-night fog in the 07:30 keyframe and not at 15:00; ahead of pace at 16:30 is live, the same set; different bodies, different sets; a readiness-only body bakes RP3's sky).
+
+**Not yet:** playback of the new set checked on the phone (the phone locked during the bake). A short night's fog seen on the phone (today's night was long; the fog is covered by the unit test). Shot: `out/bl1-live1520.png`.
+
+STOP.
+
+**Found on the phone (BL1):** the page kept asking for new bake sets through the afternoon: today's HRV went 61 → 62 → 63 and readiness 81 → 82 → 83 with each sync. The app averaged **every HRV reading dated today**, daytime ones included, though the tile said "overnight". Near your normal one ms moves the high cloud visibly (cirrus .45 → .35), so rounding the sky could not absorb it.
+
+**Changed (the user, 2026-11-28):**
+- **The day's HRV is the night's** (`buildDaySeries`): only readings inside that night's main sleep; with no sleep found, 21:00 the evening before to 09:00. Readiness, recovery, normals and the metric pages all follow. On the S21 today: **57 ms** (was 61–63 with the daytime readings), readiness **90** (the HRV normal is now built from nights too; the week strip moved with it: 74 96 78 81 86 88 90). The golden fixture's one HRV reading moved from 06:30 (after some of its nights' wake) to 03:30; the golden itself is unchanged.
+- **HRV green above your normal, red below it, no colour inside it** (Today's HRV tile; `MetricInsights.status` against the band as shown): the note reads "above normal" / "below normal" in the glass's measured good/bad colour; inside the normal it stays "overnight" / "morning check" in the secondary ink.
+- **The day's sky is set by the morning** (`SkyBakes.settle`, `DaySky.material`): the body first shown today is kept while later syncs only nudge it; it is replaced when data arrives that was missing, the readiness regime changes, the haze / rain / storm signs change, or the fog or the high cloud appears or goes. Activity stays current (the live cumulus). Tap-to-explain and TalkBack read the current body (same layers, today's numbers).
+- Unit tests: 167, all pass (new `OvernightHrvTest`; `TodayModelTest.hrvTone`; `DaySkyTest.smallDriftsAreNotMaterial` with the S21's afternoon numbers).
+
