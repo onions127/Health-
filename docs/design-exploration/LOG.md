@@ -1963,7 +1963,7 @@ STOP.
 - **Today's header line** reopens the result once done (with *Redo*, MC2). **Added:** before the check it also opens the intro, so the check can start while a sync or illness card holds the lip (E1's card is the lip's last in order).
 - **Fit (360 dp):** the done line was "Morning check 07:11 · HRV 64 ms ›" and wrapped beside Log weight; it is now **"✓ Check 07:11 · HRV 64 ms ›"** ("~" marks an estimate from heart rate). **Changed:** *Band not found* says "…then try again." (the board's "starts on its own once the band answers" is not built).
 - Debug builds: `adb shell setprop debug.check fail|unsaved|noband|<HRV>` plays that outcome after 6 s (a number is saved), for a device without a band.
-- Unit tests: 203, all pass (new `CheckSheetTest`; `SyncCoordinatorTest`: no band, an unsaved check written on the next sync).
+- Unit tests: 202, all pass (new `CheckSheetTest`; `SyncCoordinatorTest`: no band, an unsaved check written on the next sync).
 
 **Checked on the S21-shaped emulator** (12 Nov history, clock 07:10; no band, so the outcomes came from `debug.check`): intro, measuring, saved (86 → 96, both fair: "The sky stays as it was"), no clean reading on a redo, measured not saved, Today after; at 05:20 (night glass, white buttons): reopened with Redo, intro, measuring, band not found. The saved shot was taken before the header fix. Live heart rate shows "—" (no band). Sheet `tools/visual-loop/out/mk1-sheet.png` (local).
 
