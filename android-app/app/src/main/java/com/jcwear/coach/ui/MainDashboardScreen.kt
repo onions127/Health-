@@ -154,6 +154,7 @@ fun MainDashboardScreen(
 
     var chatMessages by remember { mutableStateOf(listOf<ClaudeCoachRepository.ChatMessage>()) }
     var customCoachInput by remember { mutableStateOf("") }
+    var coachPending by remember { mutableStateOf(false) }
 
     // Countdown while measuring; the BLE callback moves the flow to the result.
     LaunchedEffect(checkStep) {
@@ -207,8 +208,39 @@ fun MainDashboardScreen(
 
     CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits)) {
     WeightLogScope(viewModel, days, settings.weightKg) {
-    // lock plan step 5: with "Sky (preview)" on, Today is drawn on the sky (API 29+; the other tabs keep Instrument until theirs land)
-    val skyToday = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && currentTab == MainTab.TODAY &&
+    // Coach: a question goes to the repository with the last 14 real days; the answer (Claude, or the offline fallback) follows
+    val askCoach: (String) -> Unit = { question ->
+        val updated = (chatMessages + ClaudeCoachRepository.ChatMessage("user", question)).takeLast(4)
+        chatMessages = updated
+        customCoachInput = ""
+        coachPending = true
+        scope.launch {
+            try {
+                val reply = coachRepo.askClaudeCoach(
+                    messages = updated,
+                    includeHealthContext = true,
+                    recentReports = recentReal,
+                    homelabBaseUrl = homelabUrl,
+                    apiToken = homelabToken,
+                    anthropicApiKey = anthropicKey
+                )
+                chatMessages = (updated + ClaudeCoachRepository.ChatMessage("assistant", reply)).takeLast(4)
+            } finally { coachPending = false }
+        }
+    }
+    val handOffToClaude: (String) -> Unit = { question ->
+        val prompt = coachRepo.buildClaudeProPrompt(
+            userQuestion = question.ifBlank { "Based on my last 14 days, how should I train today?" },
+            recentReports = recentReal
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Health++ Claude Pro Brief", prompt))
+        Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
+        launchClaudeProAppOrWeb(context)
+    }
+    // lock plan step 5: with "Sky (preview)" on, Today and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
+    // until theirs land)
+    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.COACH) &&
         viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && activeDetailMetric == null
     Box(
         modifier = Modifier
@@ -216,8 +248,10 @@ fun MainDashboardScreen(
             .background(HealthColors.BgDeep)
             .nestedScroll(pullState.nestedScrollConnection)
     ) {
-        if (skyToday && android.os.Build.VERSION.SDK_INT >= 29) com.jcwear.coach.ui.sky.SkyTodayScreen(
+        if (skyTab && android.os.Build.VERSION.SDK_INT >= 29) com.jcwear.coach.ui.sky.SkyTabs(
+            tab = currentTab,
             days = days,
+            coach = com.jcwear.coach.ui.sky.SkyCoachChat(chatMessages, coachPending, customCoachInput, { customCoachInput = it }, askCoach, handOffToClaude),
             check = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,
             syncFailed = syncPill.first.takeIf { syncPill.second },
             onSelectTab = { tab -> currentTab = tab },
@@ -342,32 +376,8 @@ fun MainDashboardScreen(
                         },
                         inputText = customCoachInput,
                         onInputChange = { customCoachInput = it },
-                        onAskQuestion = { question ->
-                            val updated = (chatMessages + ClaudeCoachRepository.ChatMessage("user", question)).takeLast(4)
-                            chatMessages = updated
-                            customCoachInput = ""
-                            scope.launch {
-                                val reply = coachRepo.askClaudeCoach(
-                                    messages = updated,
-                                    includeHealthContext = true,
-                                    recentReports = recentReal,
-                                    homelabBaseUrl = homelabUrl,
-                                    apiToken = homelabToken,
-                                    anthropicApiKey = anthropicKey
-                                )
-                                chatMessages = (updated + ClaudeCoachRepository.ChatMessage("assistant", reply)).takeLast(4)
-                            }
-                        },
-                        onAskInClaudeProApp = { question ->
-                            val prompt = coachRepo.buildClaudeProPrompt(
-                                userQuestion = question.ifBlank { "Based on my last 14 days, how should I train today?" },
-                                recentReports = recentReal
-                            )
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Health++ Claude Pro Brief", prompt))
-                            Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
-                            launchClaudeProAppOrWeb(context)
-                        }
+                        onAskQuestion = askCoach,
+                        onAskInClaudeProApp = handOffToClaude
                     )
                 }
 
@@ -445,10 +455,10 @@ fun MainDashboardScreen(
             }
         }
 
-        if (!skyToday) PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        if (!skyTab) PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
 
         // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings); the sky Today draws its own on glass
-        if (!skyToday) BottomNavBar(
+        if (!skyTab) BottomNavBar(
             activeTab = currentTab,
             onSelectTab = { tab ->
                 activeDetailMetric = null

@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -125,29 +127,30 @@ enum class GlassKind { CARD, NAV }
  * Reads the page's scroll only in the draw phase: no recomposition per scroll pixel.
  */
 @RequiresApi(29)
-fun Modifier.skyGlass(glass: SkyGlass?, look: SkyGlassLook, kind: GlassKind = GlassKind.CARD, radius: Dp = SkyShapes.CardRadius): Modifier {
+fun Modifier.skyGlass(glass: SkyGlass?, look: SkyGlassLook, kind: GlassKind = GlassKind.CARD, radius: Dp = SkyShapes.CardRadius,
+    bottomStart: Dp = radius, bottomEnd: Dp = radius): Modifier {
     val me = object { var c: LayoutCoordinates? = null }
     return this.onGloballyPositioned { me.c = it }.drawBehind {
         glass?.frame?.intValue                                         // redraw on a new glass image (draw phase only)
         val r = CornerRadius(radius.toPx())
-        val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r)) }
+        // a chat bubble keeps one bottom corner tighter (its tail, CO1); every other glass is one radius
+        val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r, r, CornerRadius(bottomEnd.toPx()), CornerRadius(bottomStart.toPx()))) }
         val night = look.night
-        if (kind == GlassKind.CARD) shadow(shape, r, night)
+        if (kind == GlassKind.CARD) shadow(shape, night)
         clipPath(shape) {
             val img = glass?.bitmap; val pos = me.c?.takeIf { it.isAttached }?.positionInRoot()
             if (img != null && pos != null) translate(-pos.x, -pos.y) { drawImage(img, dstSize = glass.rootSize, filterQuality = FilterQuality.Low) }
             drawRect(look.tint.copy(alpha = if (kind == GlassKind.NAV) look.navAlpha else look.alpha))
             if (night) {
-                drawRoundRect(SkyColors.GlassNightEdge, cornerRadius = r, topLeft = Offset(.5.dp.toPx(), .5.dp.toPx()),
-                    size = size.copy(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()), style = Stroke(1.dp.toPx()))
-                translate(top = 1.dp.toPx()) { drawRoundRect(SkyColors.GlassNightEdgeTop, cornerRadius = r, style = Stroke(1.dp.toPx())) }
+                drawPath(shape, SkyColors.GlassNightEdge, style = Stroke(2.dp.toPx()))     // 1 px inside (the outer half is clipped)
+                translate(top = 1.dp.toPx()) { drawPath(shape, SkyColors.GlassNightEdgeTop, style = Stroke(1.dp.toPx())) }
             }
         }
     }
 }
 
 /** The glass's outer shadow, outside the shape only (a CSS box-shadow is never drawn under the box). */
-private fun DrawScope.shadow(shape: Path, r: CornerRadius, night: Boolean) = clipPath(shape, ClipOp.Difference) {
+private fun DrawScope.shadow(shape: Path, night: Boolean) = clipPath(shape, ClipOp.Difference) {
     val layers = if (night) listOf(Triple(SkyColors.GlassNightShadow, 10.dp, 28.dp)) else
         listOf(Triple(SkyColors.GlassDayShadowNear, 1.dp, 1.dp), Triple(SkyColors.GlassDayShadow, 10.dp, 28.dp))
     drawIntoCanvas { c ->
@@ -155,7 +158,7 @@ private fun DrawScope.shadow(shape: Path, r: CornerRadius, night: Boolean) = cli
             val p = Paint().apply { color = Color.Black }
             // CSS blur 28 px is a Gaussian of sigma 14; Android's shadow radius r has sigma ~ .57735 r + .5
             p.asFrameworkPaint().setShadowLayer(((blur.toPx() / 2) - .5f) / .57735f, 0f, dy.toPx(), col.toArgb())
-            c.drawRoundRect(0f, 0f, size.width, size.height, r.x, r.y, p)
+            c.nativeCanvas.drawPath(shape.asAndroidPath(), p.asFrameworkPaint())
         }
     }
 }

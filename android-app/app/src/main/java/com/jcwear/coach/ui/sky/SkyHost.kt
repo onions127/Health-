@@ -121,11 +121,8 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
         SkyBakes.remember(ctx, renderer.W, renderer.H)
         SkyBakeWorker.bakeNow(ctx.applicationContext); SkyBakeWorker.scheduleNightly(ctx.applicationContext)
         while (true) {
-            val now = LocalTime.now(); val date = LocalDate.now()
-            // debug builds: `adb shell setprop debug.sky.hour 21` shows that hour from the next minute (the X1 fade, on the phone)
-            val dbgHour = if ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) null else
-                try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.hour")).inputStream.bufferedReader().readText().trim().toDoubleOrNull() } catch (_: Exception) { null }
-            val hour = dbgHour ?: (now.hour + now.minute / 60.0)
+            val date = LocalDate.now()
+            val hour = skyHour(ctx)
             renderer.set(SceneParams.Input(day.liveSky(hour), hour, date.toEpochDay().toInt(), date.dayOfYear - 1 + hour / 24), fade = true, day = day)
             delay(60_000L - (System.currentTimeMillis() % 60_000L))
         }
@@ -155,4 +152,15 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
         content(pageH)
     }
     }
+}
+
+/**
+ * The hour the sky pages show: the clock's. Debug builds: `adb shell setprop debug.sky.hour 21` shows that hour from the next
+ * minute, the sky (with the X1 fade) and the pages' words alike.
+ */
+internal fun skyHour(ctx: android.content.Context): Double {
+    val now = LocalTime.now()
+    val dbg = if ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) null else
+        try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.hour")).inputStream.bufferedReader().readText().trim().toDoubleOrNull() } catch (_: Exception) { null }
+    return dbg ?: (now.hour + now.minute / 60.0)
 }

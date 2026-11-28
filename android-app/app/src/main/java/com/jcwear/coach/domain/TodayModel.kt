@@ -131,11 +131,28 @@ object TodayModels {
         val hrv = usual(Metrics.hrv, days, date)
         return BodyInputs(
             readiness = day.readiness?.toDouble(), readinessUsual = usual(Metrics.readiness, days, date)?.mean,
-            sleepScore = day.sleepScore?.toDouble(), sleepMin = day.sleepMin?.toDouble(), sleepUsual = usual(Metrics.sleep, days, date)?.mean,
+            sleepScore = day.sleepScore?.toDouble(), sleepMin = day.sleepMin?.toDouble(), sleepUsual = whole(usual(Metrics.sleep, days, date)?.mean),
             hrv = day.scoreHrvMs?.roundToInt()?.toDouble(), hrvMin = hrv?.low?.roundToInt()?.toDouble(), hrvMax = hrv?.high?.roundToInt()?.toDouble(),
-            steps = day.steps?.toDouble(), stepsUsual = usual(Metrics.steps, days, date)?.mean,
-            strain = day.strain100?.toDouble(), strainUsual = usual(Metrics.strain, days, date)?.mean,
-            skinTemp = day.skinTempDeltaC, rhr = day.rhrBpm, rhrUsual = usual(Metrics.rhr, days, date)?.mean,
+            steps = day.steps?.toDouble(), stepsUsual = whole(usual(Metrics.steps, days, date)?.mean),
+            strain = day.strain100?.toDouble(), strainUsual = whole(usual(Metrics.strain, days, date)?.mean),
+            skinTemp = day.skinTempDeltaC, rhr = day.rhrBpm, rhrUsual = whole(usual(Metrics.rhr, days, date)?.mean),
+            onsetUsual = usualOnset(days, date), nights = mainOnsets(days, date).size,
         )
+    }
+
+    /** The usuals as whole numbers, as the prototype's bodies hold them (data.js): Coach prints them ("your usual 71", not 71.2). */
+    private fun whole(x: Double?) = x?.let { Math.round(it).toDouble() }
+
+    private fun mainOnsets(days: List<DayMetrics>, date: LocalDate) = days.filter { !it.date.isAfter(date) }
+        .mapNotNull { d -> d.sleep?.takeIf { SleepAndReadinessEngine.isMainSleepCandidate(it) }?.startTime }
+
+    /**
+     * Your usual bedtime for Coach's night read (CR1, FW1), in minutes from noon: the median onset of the last 14 main sleeps up
+     * to [date] (last night included), from 5 nights on (`BedtimeReminder.MIN_TRUSTED`, FW1's "a usual bedtime after 5 nights").
+     */
+    fun usualOnset(days: List<DayMetrics>, date: LocalDate): Double? {
+        val m = mainOnsets(days, date).takeLast(14).map { SleepAndReadinessEngine.minutesFromNoon(it.toLocalTime()).toDouble() }.sorted()
+        if (m.size < CoachRules.FirstWeek.bedtime) return null
+        return if (m.size % 2 == 1) m[m.size / 2] else (m[m.size / 2 - 1] + m[m.size / 2]) / 2
     }
 }

@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -66,75 +67,61 @@ import kotlinx.coroutines.delay
 import java.time.LocalTime
 
 /**
- * Today on the sky (lock plan step 5, first screen; boards wt1, mc2, LT1, BD6, FW1, VP1, UH1). Shown for the Today tab while
- * "Sky (preview)" is on. The header stays pinned and the page clips under it; the hero's word and detail fade over the first
- * 90 px of scroll and the number scrolls off (SC1). A card on the lip (sync failed, likely illness, the morning check) turns
- * the tiles compact so the page still fits (LT1 B). Every word comes from [TodayModels.today].
+ * Today on the sky (lock plan step 5, first screen; boards wt1, mc2, LT1, BD6, FW1, VP1, UH1), drawn inside [SkyTabs]. The header
+ * stays pinned and the page clips under it; the hero's word and detail fade over the first 90 px of scroll and the number scrolls
+ * off (SC1). A card on the lip (sync failed, likely illness, the morning check) turns the tiles compact so the page still fits
+ * (LT1 B). Every word comes from [TodayModels.today].
  */
 @RequiresApi(29)
 @Composable
-fun SkyTodayScreen(
-    days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?,
-    onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
+internal fun BoxScope.SkyTodayPage(
+    days: List<DayMetrics>, body: com.jcwear.coach.domain.sky.BodyInputs, check: MorningCheck?, syncFailed: String?, hour: Double,
+    scroll: ScrollState, frame: SkyFrame,
+    onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
 ) {
-    val scroll = rememberScrollState()
-    // the clock's hour, for the steps pace and the morning card (the sky follows the clock in SkyHost)
-    val hour by produceState(LocalTime.now().let { it.hour + it.minute / 60.0 }) {
-        while (true) { delay(60_000L - (System.currentTimeMillis() % 60_000L)); value = LocalTime.now().let { it.hour + it.minute / 60.0 } }
-    }
     val m = remember(days, check, syncFailed, (hour * 4).toInt()) { TodayModels.today(days, hour, check, syncFailed) }
-    // the whole body's sky (BL1): SkyHost draws it, and tapping the sky explains each layer at this hour (D4)
-    val body = remember(days) { TodayModels.bodyInputs(days) }
-
     var explain by remember { mutableStateOf(false) }
     val logger = LocalWeightLogger.current
     val density = LocalDensity.current
-
-    SkyHost(body, scroll) { pageH ->
-        val glass = LocalSkyGlass.current
-        val look = glass?.look ?: SkyGlassLook.DEFAULT
-        // explained from the current body: the sky keeps the day's settled body (SkyBakes.settle), which differs from it only in
-        // ways that add or remove no layer (DaySky.material), so the words match both the sky and the numbers on the page
-        val reading = remember(body, (hour * 6).toInt()) { com.jcwear.coach.domain.sky.DaySky(body).result(hour) }
-        // edge to edge (SkyHost): the page is the boards' 412 × 915 frame, status bar and gesture area included
-        val statusH = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-        val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-        val navH = maxOf(64.dp, 48.dp + gestureH)
-        val headerH = statusH + 72.dp                                   // the board's header ends at y 108 under a 36 dp status bar
-        // LT1 B: compact tiles while a card sits on the lip, and whenever the full tiles would run under the tab bar (a phone
-        // shorter than the boards' 915 dp frame, e.g. the S21 at 360 x 780 dp)
-        val full = pageH * SkyShapes.LIP + 104.dp + 212.dp + 84.dp + SkyShapes.Gap * 3 + (if (m.lip != null) 64.dp + SkyShapes.Gap else 0.dp)
-        val compact = m.lip != null || full > pageH - navH
-        Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = navH + SkyShapes.Gap)) {
-                // the hero: the number scrolls off; its word and detail fade over the first 90 CSS px (SC1). Tap the sky to explain it (D4)
-                Box(Modifier.fillMaxWidth().height(pageH * SkyShapes.LIP - headerH)
-                    .clickable(onClickLabel = "Explain the sky") { explain = !explain }
-                    .semantics { contentDescription = "Readiness ${m.hero.number}, ${m.hero.word}. ${m.hero.detail}. ${reading.talkback}" }) {
-                    Column(Modifier.padding(start = 18.dp, top = 4.dp).widthIn(max = maxSkyText(glass?.skyTextRight ?: 1f, 18.dp))) {
-                        Text(m.hero.number, style = SkyType.Hero, color = look.skyInk.primary)
-                        Column(Modifier.graphicsLayer { alpha = 1f - (scroll.value / density.density / 90f).coerceIn(0f, 1f) }) {
-                            Text(m.hero.word, style = SkyType.HeroWord, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-                            Text(m.hero.detail, style = SkyType.Body, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                        }
+    val glass = LocalSkyGlass.current
+    val look = glass?.look ?: SkyGlassLook.DEFAULT
+    // tapping the sky explains each layer at this hour (D4), from the current body: the sky keeps the day's settled body
+    // (SkyBakes.settle), which differs from it only in ways that add or remove no layer (DaySky.material), so the words match
+    // both the sky and the numbers on the page
+    val reading = remember(body, (hour * 6).toInt()) { com.jcwear.coach.domain.sky.DaySky(body).result(hour) }
+    val (pageH, statusH, navH, headerH) = frame
+    // LT1 B: compact tiles while a card sits on the lip, and whenever the full tiles would run under the tab bar (a phone
+    // shorter than the boards' 915 dp frame, e.g. the S21 at 360 x 780 dp)
+    val full = pageH * SkyShapes.LIP + 104.dp + 212.dp + 84.dp + SkyShapes.Gap * 3 + (if (m.lip != null) 64.dp + SkyShapes.Gap else 0.dp)
+    val compact = m.lip != null || full > pageH - navH
+    Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = navH + SkyShapes.Gap)) {
+            // the hero: the number scrolls off; its word and detail fade over the first 90 CSS px (SC1). Tap the sky to explain it (D4)
+            Box(Modifier.fillMaxWidth().height(pageH * SkyShapes.LIP - headerH)
+                .clickable(onClickLabel = "Explain the sky") { explain = !explain }
+                .semantics { contentDescription = "Readiness ${m.hero.number}, ${m.hero.word}. ${m.hero.detail}. ${reading.talkback}" }) {
+                Column(Modifier.padding(start = 18.dp, top = 4.dp).widthIn(max = maxSkyText(glass?.skyTextRight ?: 1f, 18.dp))) {
+                    Text(m.hero.number, style = SkyType.Hero, color = look.skyInk.primary)
+                    Column(Modifier.graphicsLayer { alpha = 1f - (scroll.value / density.density / 90f).coerceIn(0f, 1f) }) {
+                        Text(m.hero.word, style = SkyType.HeroWord, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+                        Text(m.hero.detail, style = SkyType.Body, color = look.skyInk.primary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                     }
                 }
-                Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
-                    m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> onWhy(); TodayModel.LipKind.CHECK -> onStartCheck() } } }
-                    WeekStrip(m.week, look) { onOpenMetric("readiness") }
-                    Tiles(m, compact, look, onOpenMetric)
-                }
+            }
+            Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
+                m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> onWhy(); TodayModel.LipKind.CHECK -> onStartCheck() } } }
+                WeekStrip(m.week, look) { onOpenMetric("readiness") }
+                Tiles(m, compact, look, onOpenMetric)
             }
         }
-        Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp)) { logger?.open() }
-        if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
-        GlassNav(MainTab.TODAY, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
     }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp)) { logger?.open() }
+    if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
 /** Sky text keeps left of x 262 of 412 while the moon is up (the moon rule). */
 @Composable
-private fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp.Infinity else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * fraction - start
+internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp.Infinity else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * fraction - start
 
 @RequiresApi(29)
 @Composable
@@ -277,7 +264,7 @@ private fun Explain(notes: List<String>, look: SkyGlassLook, modifier: Modifier,
  */
 @RequiresApi(29)
 @Composable
-private fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -> Unit, navH: Dp, gestureH: Dp, modifier: Modifier) {
+internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -> Unit, navH: Dp, gestureH: Dp, modifier: Modifier) {
     val glass = LocalSkyGlass.current
     val tabs = listOf(MainTab.TODAY to "Today", MainTab.TRENDS to "Trends", MainTab.COACH to "Coach", MainTab.SETTINGS to "Settings")
     Row(modifier.fillMaxWidth().height(navH).skyGlass(glass, look, GlassKind.NAV, radius = 0.dp)

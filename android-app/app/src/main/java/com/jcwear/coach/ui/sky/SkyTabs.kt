@@ -1,0 +1,75 @@
+package com.jcwear.coach.ui.sky
+
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.jcwear.coach.ai.ClaudeCoachRepository
+import com.jcwear.coach.domain.DayMetrics
+import com.jcwear.coach.domain.MorningCheck
+import com.jcwear.coach.domain.TodayModels
+import com.jcwear.coach.ui.MainTab
+import com.jcwear.coach.ui.SkyGlassLook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalTime
+
+/**
+ * The page's frame on the sky, edge to edge (the boards' 412 × 915 frame includes the status bar and the gesture area): the page
+ * height, the status bar, the tab bar (at least 64 dp, over the gesture bar) and the pinned header (the boards' y 108).
+ */
+data class SkyFrame(val pageH: Dp, val statusH: Dp, val navH: Dp, val headerH: Dp, val gestureH: Dp = 0.dp)
+
+/** Coach's chat as the dashboard holds it (the repository keeps the last four messages). */
+class SkyCoachChat(
+    val messages: List<ClaudeCoachRepository.ChatMessage>, val pending: Boolean, val input: String,
+    val onInput: (String) -> Unit, val onAsk: (String) -> Unit, val onHandoff: (String) -> Unit,
+)
+
+/**
+ * The tabs drawn on the sky behind "Sky (preview)" (lock plan step 5): Today and Coach for now. One [SkyHost] for all of them, so
+ * switching tabs keeps the renderer, its bake and the measured glass (a new renderer costs 0.8 s of init, then a decode or a
+ * 6 s live converge, RP1); each tab keeps its own scroll. One glass for every tab at an hour (CO3: "one strength for every
+ * screen at that hour"), measured with good/bad counted, as Today shows them.
+ */
+@RequiresApi(29)
+@Composable
+fun SkyTabs(
+    tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat,
+    onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
+) {
+    val todayScroll = rememberScrollState()
+    val coachScroll = rememberScrollState()
+    // the clock's hour, for the pages' words (the sky follows the clock in SkyHost); re-read on each minute
+    val ctx = LocalContext.current
+    val hour by produceState(LocalTime.now().let { it.hour + it.minute / 60.0 }) {
+        while (true) { value = withContext(Dispatchers.IO) { skyHour(ctx) }; delay(60_000L - (System.currentTimeMillis() % 60_000L)) }
+    }
+    // the whole body's sky (BL1)
+    val body = remember(days) { TodayModels.bodyInputs(days) }
+    val density = LocalDensity.current
+    SkyHost(body, if (tab == MainTab.COACH) coachScroll else todayScroll) { pageH ->
+        val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
+        val statusH = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+        val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val navH = maxOf(64.dp, 48.dp + gestureH)
+        val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
+        when (tab) {
+            MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
+            else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric)
+        }
+        GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
+    }
+}

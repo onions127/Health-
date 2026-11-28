@@ -1800,3 +1800,25 @@ STOP.
 - **The day's sky is set by the morning** (`SkyBakes.settle`, `DaySky.material`): the body first shown today is kept while later syncs only nudge it; it is replaced when data arrives that was missing, the readiness regime changes, the haze / rain / storm signs change, or the fog or the high cloud appears or goes. Activity stays current (the live cumulus). Tap-to-explain and TalkBack read the current body (same layers, today's numbers).
 - Unit tests: 167, all pass (new `OvernightHrvTest`; `TodayModelTest.hrvTone`; `DaySkyTest.smallDriftsAreNotMaterial` with the S21's afternoon numbers).
 
+
+**BL1 playback checked (2026-11-28, 16:54):** the body set baked with the screen off (16 keyframes, 269 s, 15.2 MB), and on reopening the page played it by decode (`baked: showing 16.5-17.75`, read 373 ms, upload 52 ms).
+
+## CH1 · Coach on the sky (2026-11-28, lock plan §4 step 5, second screen)
+
+**Built** (app, behind "Sky (preview)"; API 29+; boards co1 A, co2, CR1, PS1, TW1, UH1, FW1):
+- **One sky for the sky tabs** (`ui/sky/SkyTabs.kt`): Today and Coach share one `SkyHost`, so switching tabs keeps the renderer, its bake and the measured glass (a new renderer would cost 0.8 s of init, then a decode or a 6 s converge, RP1); each tab keeps its own scroll; the glass tab bar is drawn once. **One glass for both tabs at an hour** (CO3: one strength for every screen at that hour), measured with good/bad counted as Today shows them (SG1 had kept Coach's parity at 22% with `goodBad = false`; on the storm morning at 05:20 Coach now takes Today's 40%).
+- **`ui/sky/SkyCoach.kt`**: pinned header ("Coach", "Grounded in your own normal"); **the read on the sky** from `CoachRules.read` for the hour (36 sp light, at most two lines, then the detail line), left of x 262 while the moon is up; under the lip the chat: your questions in the measured button fill (tail bottom right), Coach's answers on glass (tail bottom left) with the line naming their source; the hour's questions as glass chips; "Ask in the Claude app ↗ copies your last 14 days"; the field on glass with the send button docked 12 dp over the tab bar. Offline (UH1): the repository's fallback says *From this phone · nothing was sent*, the chips become *Try again*, the hand-off becomes "No connection · the read on the sky works offline".
+- **`domain/CoachPage.kt`**: the hour's questions (CO2's opening question and its two chips; PD1's on an easy morning or afternoon), three before the first is asked, then the two not asked yet; the offline answer and the source line. Claude's answers say *From your last 14 days* (what the request sends).
+- **Your usual bedtime** (`TodayModels.usualOnset`): the median onset of the last 14 main sleeps, from 5 nights on (FW1); before, the night read was always *Aim for seven and a half hours.* The usuals Coach prints are whole numbers, as the prototype's (it said "your usual 71.2").
+- **On the phone's narrower frame** (360 dp, larger font) the read took three lines; it now steps down to 28 sp at most until it fits two (the approved words unchanged). The chat ends at the field's top edge (the field's glass draws the blurred sky, not the page), and stays above the keyboard while typing, scrolled to the latest answer.
+- `debug.sky.hour` now sets the pages' words too, not only the sky.
+
+**Measured on the S21** (fair, readiness 90; floor 3.0; the shared glass areas): 07:15 day glass 22%, card text 5.49, sky text 3.27; 17:02 day 22%; 19:45 day 33%, card text 3.51, sky 3.36 (navy send button and bubbles: the measured sky button); 23:10 night 22% land hue, card text 9.08, sky 4.34, the read left of the moon. Tab switch: the sky stays (no renderer init). Unit tests: 171, all pass (new `CoachPageTest`: parts, chips, offline, usual bedtime).
+
+**Seen:** the night read says *Bed by 00:50 tonight* from this phone's last 14 nights. No proxy or API key is set on this phone, so every answer is the offline fallback; a Claude answer was not seen here. The fallback's own words ("HRV 57 ms (↑ 9% vs normal)") are the repository's, unchanged.
+
+**Not yet:** the boards' Sleep tab and the Settings gear (with those screens); API 26–28 (Coach there stays Instrument). Shots: `out/ch1-*.png` (local).
+
+STOP.
+
+**Approved (2026-11-28):** CH1 as built.

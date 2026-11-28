@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -69,15 +70,19 @@ object SkyType {
     val Measure = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Light, lineHeight = 33.sp)
     /** A tile's value (7h 20m). */
     val Value = TextStyle(fontSize = 29.sp, fontWeight = FontWeight.Medium, lineHeight = 36.sp)
+    /** Coach's read of the day on the sky (CO1): one sentence, at most two lines, balanced. */
+    val Read = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Light, lineHeight = 41.sp, letterSpacing = (-0.02).em, lineBreak = LineBreak.Heading)
     val Title = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
     val Body = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
     val BodyStrong = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
     val Unit = TextStyle(fontSize = 14.sp, lineHeight = 18.sp)
+    /** A suggested question on a glass pill (CO1). */
+    val Chip = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
     val Small = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
     /** Tile labels, legends, footnotes: the floor. */
     val Label = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     const val MIN_SP = 12f
-    val all = listOf(Hero, HeroWord, Measure, Value, Title, Body, BodyStrong, Unit, Small, Label)
+    val all = listOf(Hero, HeroWord, Measure, Value, Read, Title, Body, BodyStrong, Unit, Chip, Small, Label)
 }
 
 /** Ink for one surface: primary and secondary text. */
