@@ -2005,3 +2005,20 @@ STOP.
 **Not done:** the board's "✓ 63.9 kg" button after saving (TD2 moved Log weight to the weight card, which now shows the entry and "today"); lb not seen on a device (unit-tested).
 
 STOP.
+
+**Approved (2026-11-28):** WL1 ("lets continue").
+
+## SH1 · The last old sheets over the sky (2026-11-28)
+
+**Found:** with "Sky (preview)" on, two graphite sheets still rose over the sky: *Why this verdict* (from the illness card's **Why**) and *Home server* (Settings → Backup / Edit). Band Connection is no longer reachable on the sky (Settings' hero button syncs).
+
+**Changed** (app, behind the switch):
+- **Why** opens the sky's own note, as tapping the sky does (VP1: "opens the same note as the sky").
+- **Home server** is a dialog, as Settings' other edits (ST1: name, height, Forget band): URL, token, the Anthropic note and key, Cancel / Save. Its fields are one composable, shared with the shipped sheet.
+- Unit tests: 203, all pass.
+
+**Checked on the S21-shaped emulator:** the server dialog from Settings → Backup → Edit at 15:10 (cancelled, nothing saved). The illness card is not in this history, so Why was not seen on a device.
+
+**Left before the switch goes (lock plan step 6):** the phone check of every screen; Android 8–9 (API 26–28) still get the shipped screens (every sky screen is API 29+, the plan says the tint without blur).
+
+STOP.

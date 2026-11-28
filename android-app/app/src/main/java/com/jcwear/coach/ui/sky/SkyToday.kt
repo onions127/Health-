@@ -77,7 +77,7 @@ import java.time.LocalTime
 internal fun BoxScope.SkyTodayPage(
     days: List<DayMetrics>, body: com.jcwear.coach.domain.sky.BodyInputs, check: MorningCheck?, syncFailed: String?, hour: Double,
     scroll: ScrollState, frame: SkyFrame,
-    onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
+    onStartCheck: () -> Unit, onRetrySync: () -> Unit, onOpenMetric: (String) -> Unit,
     /** A past day opened from the Calendar (BD4): today's date, and the way back. */
     lookingBackFrom: java.time.LocalDate? = null, onBackToToday: () -> Unit = {},
     /** The gear (SE1): Settings is no longer a tab. */
@@ -115,7 +115,7 @@ internal fun BoxScope.SkyTodayPage(
                 }
             }
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
-                m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> onWhy(); TodayModel.LipKind.CHECK -> onStartCheck() } } }
+                m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> explain = true; TodayModel.LipKind.CHECK -> onStartCheck() } } }
                 // BD4: a past day's week carries each day's sky
                 WeekStrip(m.week, look, lookingBackFrom?.let { _ -> (6 downTo 0).map { k -> com.jcwear.coach.domain.CalendarPage.glyph(days, days.last().date.minusDays(k.toLong())) } }) { onOpenMetric("readiness") }
                 Tiles(m, compact, look, onOpenMetric)

@@ -594,37 +594,10 @@ internal fun BottomSheetOverlay(
                     }
 
                     ActiveSheet.SERVER_CONFIG -> {
-                        var draftUrl by remember { mutableStateOf(homelabUrl) }
-                        var draftToken by remember { mutableStateOf(homelabToken) }
-                        var draftKey by remember { mutableStateOf(anthropicKey) }
+                        val draft = remember { ServerDraft(homelabUrl, homelabToken, anthropicKey) }
+                        var draftUrl by draft.url; var draftToken by draft.token; var draftKey by draft.key
                         Text("Home server", color = HealthColors.TextPrimary, fontSize = HealthType.Body, fontWeight = FontWeight.Medium)
-                        OutlinedTextField(
-                            value = draftUrl,
-                            onValueChange = { draftUrl = it },
-                            label = { Text("Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = draftToken,
-                            onValueChange = { draftToken = it },
-                            label = { Text("API token") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "Sends weight and skin temperature to Anthropic with your other metrics.",
-                            color = HealthColors.TextSecondary, fontSize = HealthType.Small
-                        )
-                        OutlinedTextField(
-                            value = draftKey,
-                            onValueChange = { draftKey = it },
-                            label = { Text("Anthropic API key (optional)") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        ServerConfigFields(draft, HealthColors.TextSecondary)
                         AmberActionButton(
                             text = "Save",
                             onClick = {
@@ -640,4 +613,29 @@ internal fun BottomSheetOverlay(
             }
         }
     }
+}
+
+/** The home server's three fields, being edited. */
+internal class ServerDraft(url: String, token: String, key: String) {
+    val url = mutableStateOf(url); val token = mutableStateOf(token); val key = mutableStateOf(key)
+}
+
+@Composable
+internal fun ServerConfigFields(d: ServerDraft, note: androidx.compose.ui.graphics.Color) {
+    OutlinedTextField(value = d.url.value, onValueChange = { d.url.value = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = d.token.value, onValueChange = { d.token.value = it }, label = { Text("API token") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+    Text("Sends weight and skin temperature to Anthropic with your other metrics.", color = note, fontSize = HealthType.Small)
+    OutlinedTextField(value = d.key.value, onValueChange = { d.key.value = it }, label = { Text("Anthropic API key (optional)") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+}
+
+/** On the sky: the home server in a dialog, as Settings' other edits (ST1). */
+@Composable
+internal fun ServerConfigDialog(url: String, token: String, key: String, onSave: (String, String, String) -> Unit, onDismiss: () -> Unit) {
+    val d = remember { ServerDraft(url, token, key) }
+    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text("Home server") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ServerConfigFields(d, androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant) } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSave(d.url.value, d.token.value, d.key.value); onDismiss() }) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

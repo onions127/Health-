@@ -343,7 +343,6 @@ fun MainDashboardScreen(
                     else -> syncCoordinator.sync("RETRY")
                 }
             },
-            onWhy = { activeSheet = ActiveSheet.VERDICT },
             // on the sky, Sleep opens the Sleep tab (its night is drawn there, SL1)
             onOpenMetric = { metricId -> if (metricId == "sleep") currentTab = MainTab.SLEEP else { selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId } },
             onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
@@ -507,8 +506,18 @@ fun MainDashboardScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        // on the sky the Calendar is its own glass sheet (SkyTabs)
-        if (activeSheet != ActiveSheet.NONE && !(skyTab && activeSheet == ActiveSheet.CALENDAR)) {
+        val saveServerConfig = { url: String, token: String, key: String ->
+            settings.homelabBaseUrl = url
+            settings.homelabApiToken = token
+            settings.anthropicApiKey = key
+            homelabUrl = settings.homelabBaseUrl
+            homelabToken = settings.homelabApiToken
+            anthropicKey = settings.anthropicApiKey
+        }
+        // on the sky the Calendar is its own glass sheet (SkyTabs), and the server is a dialog like Settings' other edits (ST1)
+        if (skyTab && activeSheet == ActiveSheet.SERVER_CONFIG)
+            ServerConfigDialog(homelabUrl, homelabToken, anthropicKey, saveServerConfig) { activeSheet = ActiveSheet.NONE }
+        else if (activeSheet != ActiveSheet.NONE && !(skyTab && activeSheet == ActiveSheet.CALENDAR)) {
             BottomSheetOverlay(
                 sheet = activeSheet,
                 connectionState = connState,
@@ -519,14 +528,7 @@ fun MainDashboardScreen(
                 homelabUrl = homelabUrl,
                 homelabToken = homelabToken,
                 anthropicKey = anthropicKey,
-                onSaveServerConfig = { url, token, key ->
-                    settings.homelabBaseUrl = url
-                    settings.homelabApiToken = token
-                    settings.anthropicApiKey = key
-                    homelabUrl = settings.homelabBaseUrl
-                    homelabToken = settings.homelabApiToken
-                    anthropicKey = settings.anthropicApiKey
-                },
+                onSaveServerConfig = saveServerConfig,
                 onTriggerSync = {
                     onRequestBlePermissions()
                     syncCoordinator.sync("MANUAL")

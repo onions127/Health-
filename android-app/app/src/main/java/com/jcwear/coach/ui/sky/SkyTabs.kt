@@ -48,7 +48,7 @@ class SkyCoachChat(
 @Composable
 fun SkyTabs(
     tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat, onSaveLabel: (com.jcwear.coach.domain.SleepLabel) -> Unit,
-    onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
+    onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onOpenMetric: (String) -> Unit,
     onOpenCalendar: () -> Unit,
     /** A metric's page over the tab it was opened from (MD1–MD4), its range and picked day, and back. */
     metric: String? = null, range: String = "Month", onRange: (String) -> Unit = {}, selIdx: Int = Int.MAX_VALUE, onSelIdx: (Int) -> Unit = {}, onBack: () -> Unit = {},
@@ -80,7 +80,7 @@ fun SkyTabs(
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val navH = maxOf(64.dp, 48.dp + gestureH)
         val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
-        if (metric == null && pastIdx != null) SkyTodayPage(days.subList(0, pastIdx + 1), body, null, null, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric,
+        if (metric == null && pastIdx != null) SkyTodayPage(days.subList(0, pastIdx + 1), body, null, null, hour, todayScroll, frame, onStartCheck, onRetrySync, onOpenMetric,
             lookingBackFrom = days.last().date, onBackToToday = onBackToToday)
         else if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack, loadDay)
         else when (tab) {
@@ -88,7 +88,7 @@ fun SkyTabs(
             MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
             MainTab.SETTINGS -> settings?.let { SkySettingsPage(it, settingsScroll, frame, onRetrySync) }
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)
-            else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric,
+            else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onOpenMetric,
                 onOpenSettings = { onSelectTab(MainTab.SETTINGS) }, onOpenCheck = onOpenCheck)
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
