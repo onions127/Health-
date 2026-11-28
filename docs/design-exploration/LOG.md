@@ -1932,3 +1932,18 @@ STOP.
 **Checked on the S21-shaped emulator** (12 Nov history): the sheet at 15:10 and 23:10 (night glass, white button), 4 Nov opened looking back (8 days ago) and back to today; MP3's steps chip now reads "↓ Behind your pace". **This history has a readiness only on 12 Nov** (overnight HRV on 3 nights), so only today carries a glyph here; the glyph shapes and the weather key are covered by the unit tests, not seen on a device. The "No readiness" hero came after these shots. Sheet `tools/visual-loop/out/cl1-sheet.png` (local).
 
 STOP.
+
+## ST1 · Settings on the sky, from a gear on Today (2026-11-28, lock plan §4 step 5, sixth screen)
+
+**Built** (SE1 A, UH1, NT1; app, behind "Sky (preview)"):
+- **Settings is no longer a tab:** the glass tab bar has the boards' four (Today, Sleep, Trends, Coach); a **gear on Today** (a 48 dp ring in the sky ink, as Sleep's step buttons) opens Settings with a back arrow, no tab lit. With the switch off the shipped Settings tab is unchanged.
+- **`domain/SettingsPage.kt`**: the band as the hero: battery large, its state as the word and the button it needs: *Band connected* (synced 15:02 · next sync 15:32, Sync now), *Band not found* (battery when last seen, Retry), *Bluetooth is off* (Turn on), *Charge your band* under 20%, *Syncing…*, *Not synced yet*. The button runs the same action as Today's sync card (Bluetooth settings, permissions, or a sync).
+- **`ui/sky/SkySettings.kt`**: every shipped setting, grouped on glass, rows ≥ 52 dp: **Band** (background sync, or Pair as companion; Recent syncs opening in place; the band clock when it is off; Forget band… last, asking first), **You** (name and height edit in a dialog, weight opens the log), **Reminders** (morning summary and bedtime reminder as switches, latest bedtime −15 / +15 min), **Data** (backup to home server with Edit, units, export, Sky (preview)), **About**. Switches in the glass's blue (`SkyColors.ToggleNight` at night, NT1).
+- **`SettingsUi`**: what Settings shows and does is built once in the dashboard and drawn by the shipped page or the sky's (no second copy of the handlers).
+- Unit tests: 196, all pass (new `SettingsPageTest`).
+
+**Checked on the S21-shaped emulator** at 15:10 and 23:10 (no band paired there: battery "—", *Bluetooth is off*, Turn on): the hero, the groups scrolled to About, night glass with white button and light switches.
+
+**Open:** on the S21's 360 dp frame the gear and Log weight leave the header line too little room: "Morning check not done" wraps to two lines (the boards' 412 dp had room). The shipped wording of Recent syncs ("· FAILED (BLUETOOTH_OFF) · 0 s") reads like a log line. Sheet `tools/visual-loop/out/st1-sheet.png` (local).
+
+STOP.

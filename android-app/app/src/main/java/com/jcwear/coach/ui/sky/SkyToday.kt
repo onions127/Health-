@@ -80,6 +80,8 @@ internal fun BoxScope.SkyTodayPage(
     onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
     /** A past day opened from the Calendar (BD4): today's date, and the way back. */
     lookingBackFrom: java.time.LocalDate? = null, onBackToToday: () -> Unit = {},
+    /** The gear (SE1): Settings is no longer a tab. */
+    onOpenSettings: () -> Unit = {},
 ) {
     val m = remember(days, check, syncFailed, (hour * 4).toInt(), lookingBackFrom) { TodayModels.today(days, hour, check, syncFailed, lookingBackFrom = lookingBackFrom) }
     var explain by remember { mutableStateOf(false) }
@@ -118,7 +120,7 @@ internal fun BoxScope.SkyTodayPage(
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday) { logger?.open() }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, onOpenSettings) { logger?.open() }
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -128,7 +130,7 @@ internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp
 
 @RequiresApi(29)
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onLogWeight: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenSettings: () -> Unit, onLogWeight: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics { heading() }) {
             Text(m.date, style = SkyType.Title, color = look.skyInk.primary)
@@ -138,6 +140,7 @@ private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: 
             }
         }
         // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it; a past day: back (BD4)
+        if (!past) { GearButton(look, onOpenSettings); Spacer(Modifier.width(6.dp)) }
         if (past) SkyButton("Back to today", onBackToToday) else Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
             .clickable(role = Role.Button, onClick = onLogWeight).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             ScaleIcon(look.buttonInk); Spacer(Modifier.width(6.dp))
@@ -270,8 +273,8 @@ private fun Explain(notes: List<String>, look: SkyGlassLook, modifier: Modifier,
 @Composable
 internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -> Unit, navH: Dp, gestureH: Dp, modifier: Modifier) {
     val glass = LocalSkyGlass.current
-    // the boards' four tabs (Today, Sleep, Trends, Coach); Settings stays a tab until its gear on Today lands (SE1)
-    val tabs = listOf(MainTab.TODAY to "Today", MainTab.SLEEP to "Sleep", MainTab.TRENDS to "Trends", MainTab.COACH to "Coach", MainTab.SETTINGS to "Settings")
+    // the boards' four tabs; Settings opens from the gear on Today (SE1), and no tab is lit there
+    val tabs = listOf(MainTab.TODAY to "Today", MainTab.SLEEP to "Sleep", MainTab.TRENDS to "Trends", MainTab.COACH to "Coach")
     Row(modifier.fillMaxWidth().height(navH).skyGlass(glass, look, GlassKind.NAV, radius = 0.dp)
         .drawBehind { drawLine(if (look.night) SkyColors.NavEdgeNight else SkyColors.NavEdgeDay, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
         tabs.forEach { (tab, label) ->
@@ -281,6 +284,24 @@ internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -
                 Text(label, style = if (on) SkyType.Label.copy(fontWeight = FontWeight.Medium) else SkyType.Label, color = if (on) look.ink.primary else look.ink.secondary,
                     modifier = Modifier.padding(top = 10.dp))
             }
+        }
+    }
+}
+
+/** Settings' gear on Today (SE1): a 48 dp ring in the sky ink at 12% with a 28% edge, as Sleep's step buttons. */
+@Composable
+private fun GearButton(look: SkyGlassLook, onClick: () -> Unit) {
+    val ink = look.skyInk.primary
+    Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+        .drawBehind { drawCircle(ink.copy(alpha = .12f)); drawCircle(ink.copy(alpha = .28f), radius = size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx())) }
+        .clickable(role = Role.Button, onClickLabel = "Open settings", onClick = onClick).semantics { contentDescription = "Settings" }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val c = Offset(size.width / 2, size.height / 2); val w = 2.dp.toPx()
+            drawCircle(ink, size.width * .2f, c, style = Stroke(w))
+            for (k in 0 until 8) { val a = Math.toRadians(k * 45.0); val r0 = size.width * .31f; val r1 = size.width * .45f
+                drawLine(ink, Offset(c.x + (r0 * kotlin.math.cos(a)).toFloat(), c.y + (r0 * kotlin.math.sin(a)).toFloat()),
+                    Offset(c.x + (r1 * kotlin.math.cos(a)).toFloat(), c.y + (r1 * kotlin.math.sin(a)).toFloat()), w * 1.4f, StrokeCap.Round) }
+            drawCircle(ink, size.width * .33f, c, style = Stroke(w))
         }
     }
 }

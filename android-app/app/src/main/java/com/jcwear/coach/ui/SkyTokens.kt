@@ -45,6 +45,8 @@ object SkyColors {
     val GoodNight = Color(0xFF7BE3A4); val BadNight = Color(0xFFFFA095)
 
     // the button over the sky: the first that reaches 3.1:1 against the sky behind it (GlassRule.BUTTON_FILLS)
+    /** Settings' switches on the glass (SE1, NT1): the day blue, a lighter blue at night (the night button is white). */
+    val ToggleNight = Color(0xFF5B8FD6)
     val ButtonBlue = Color(0xFF0B5FA5); val ButtonPill = Color(0xFFFFFFFF); val ButtonPillInk = Color(0xFF0B3A66); val ButtonNavy = Color(0xFF082F5A)
 
     /** A packed 0xRRGGBB from [GlassRule], opaque. */

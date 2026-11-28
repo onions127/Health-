@@ -238,11 +238,80 @@ fun MainDashboardScreen(
         Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
         launchClaudeProAppOrWeb(context)
     }
+    // Settings, built once for the shipped page and the sky's (SE1)
+    val settingsUi = SettingsUi(
+                connectionState = connState,
+                syncStatusText = syncPill.first,
+                batteryPct = batteryPct,
+                bandNote = settings.bandClockDriftSec?.takeIf { abs(it) > 120 }?.let { "Band clock is ${abs(it) / 60} min off" },
+                lastBackupText = remember(recentSyncsJson, homelabUrl, nowMs) { // re-read after each recorded event
+                    when {
+                        homelabUrl.isBlank() -> "Set up backup"
+                        settings.lastBackupError.isNotBlank() -> "Backup failed: ${settings.lastBackupError} · Retry"
+                        settings.lastBackupAt > 0 -> "Backed up ${agoText(settings.lastBackupAt, nowMs)}"
+                        else -> "Not backed up yet"
+                    }
+                },
+                cleanupPending = cleanupPending,
+                recentSyncs = remember(recentSyncsJson) {
+                    val arr = JSONArray(recentSyncsJson)
+                    (0 until arr.length()).map { recentSyncLine(arr.getJSONObject(it)) }
+                },
+                onForgetBand = onForgetBand,
+                companionPaired = companionPaired,
+                onPairCompanion = onPairCompanion,
+                homelabUrl = homelabUrl,
+                useMetricUnits = useMetricUnits,
+                historyDays = days.count { it.hasData },
+                onOpenSyncSheet = { activeSheet = ActiveSheet.SYNC },
+                onBackupNow = {
+                    if (homelabUrl.isBlank()) activeSheet = ActiveSheet.SERVER_CONFIG
+                    else syncCoordinator.backupNow()
+                },
+                onEditServerUrl = { activeSheet = ActiveSheet.SERVER_CONFIG },
+                onToggleUnits = {
+                    useMetricUnits = !useMetricUnits
+                    settings.useMetricUnits = useMetricUnits
+                },
+                profileName = profileName,
+                heightText = settings.heightCm?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 2.54) } ?: "",
+                weightText = settings.weightKg?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 0.45359237) } ?: "",
+                onSaveName = { profileName = it; settings.profileName = it },
+                onSaveHeight = { settings.heightCm = parseHeightCm(it, useMetricUnits); viewModel.refresh() },
+                onSaveWeight = { settings.weightKg = parseWeightKg(it, useMetricUnits); viewModel.refresh() },
+                morningNotifyOn = morningNotifyOn,
+                onToggleMorningNotify = onToggleMorningNotify,
+                bedtime = bedtime,
+                exportStatus = exportStatus,
+                skyPreviewOn = skyPreview,
+                onToggleSkyPreview = if (android.os.Build.VERSION.SDK_INT >= 29) ({ skyPreview = !skyPreview; settings.skyPreview = skyPreview }) else null,
+                onOpenSky = { showSky = true },
+                onExportAll = {
+                    if (exportStatus != EXPORTING) scope.launch {
+                        exportStatus = EXPORTING
+                        exportStatus = try {
+                            val zip = viewModel.exportAll(context.cacheDir, days)
+                            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", zip)
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                    "Share Health++ export"
+                                )
+                            )
+                            null
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            "Export failed: ${e.message ?: e.javaClass.simpleName}. Free space and try again."
+                        }
+                    }
+                }
+    )
     // lock plan step 5: with "Sky (preview)" on, Today, Sleep, Trends and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
     // until theirs land)
     // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
     val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
-    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH) &&
+    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
         checkStep == CheckFlowStep.NONE && (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
@@ -275,7 +344,12 @@ fun MainDashboardScreen(
             loadDay = { id -> viewModel.dayReadings(id, days) },
             calendarOpen = activeSheet == ActiveSheet.CALENDAR, onCloseCalendar = { activeSheet = ActiveSheet.NONE },
             onOpenDay = { idx -> viewingHistoryDayIndex = idx.takeIf { it != days.lastIndex }; activeSheet = ActiveSheet.NONE; currentTab = MainTab.TODAY },
-            pastIdx = viewingHistoryDayIndex, onBackToToday = { viewingHistoryDayIndex = null }
+            pastIdx = viewingHistoryDayIndex, onBackToToday = { viewingHistoryDayIndex = null },
+            settings = com.jcwear.coach.ui.sky.SkySettingsArgs(settingsUi, when (val st = syncState) {
+                is SyncState.Failed -> if (st.reason == SyncFailureReason.BLUETOOTH_OFF) com.jcwear.coach.domain.SettingsPage.Band.BLUETOOTH_OFF else com.jcwear.coach.domain.SettingsPage.Band.NOT_FOUND
+                is SyncState.Connecting, is SyncState.Syncing -> com.jcwear.coach.domain.SettingsPage.Band.SYNCING
+                else -> com.jcwear.coach.domain.SettingsPage.Band.CONNECTED
+            }, settings.lastSyncAt, nowMs, onBack = { currentTab = MainTab.TODAY })
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -396,75 +470,7 @@ fun MainDashboardScreen(
                 }
 
                 currentTab == MainTab.SETTINGS -> {
-                    val drift = settings.bandClockDriftSec
-                    SettingsTabView(
-                        connectionState = connState,
-                        syncStatusText = syncPill.first,
-                        batteryPct = batteryPct,
-                        bandNote = drift?.takeIf { abs(it) > 120 }?.let { "Band clock is ${abs(it) / 60} min off" },
-                        lastBackupText = remember(recentSyncsJson, homelabUrl, nowMs) { // re-read after each recorded event
-                            when {
-                                homelabUrl.isBlank() -> "Set up backup"
-                                settings.lastBackupError.isNotBlank() -> "Backup failed: ${settings.lastBackupError} · Retry"
-                                settings.lastBackupAt > 0 -> "Backed up ${agoText(settings.lastBackupAt, nowMs)}"
-                                else -> "Not backed up yet"
-                            }
-                        },
-                        cleanupPending = cleanupPending,
-                        recentSyncs = remember(recentSyncsJson) {
-                            val arr = JSONArray(recentSyncsJson)
-                            (0 until arr.length()).map { recentSyncLine(arr.getJSONObject(it)) }
-                        },
-                        onForgetBand = onForgetBand,
-                        companionPaired = companionPaired,
-                        onPairCompanion = onPairCompanion,
-                        homelabUrl = homelabUrl,
-                        useMetricUnits = useMetricUnits,
-                        historyDays = days.count { it.hasData },
-                        onOpenSyncSheet = { activeSheet = ActiveSheet.SYNC },
-                        onBackupNow = {
-                            if (homelabUrl.isBlank()) activeSheet = ActiveSheet.SERVER_CONFIG
-                            else syncCoordinator.backupNow()
-                        },
-                        onEditServerUrl = { activeSheet = ActiveSheet.SERVER_CONFIG },
-                        onToggleUnits = {
-                            useMetricUnits = !useMetricUnits
-                            settings.useMetricUnits = useMetricUnits
-                        },
-                        profileName = profileName,
-                        heightText = settings.heightCm?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 2.54) } ?: "",
-                        weightText = settings.weightKg?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 0.45359237) } ?: "",
-                        onSaveName = { profileName = it; settings.profileName = it },
-                        onSaveHeight = { settings.heightCm = parseHeightCm(it, useMetricUnits); viewModel.refresh() },
-                        onSaveWeight = { settings.weightKg = parseWeightKg(it, useMetricUnits); viewModel.refresh() },
-                        morningNotifyOn = morningNotifyOn,
-                        onToggleMorningNotify = onToggleMorningNotify,
-                        bedtime = bedtime,
-                        exportStatus = exportStatus,
-                        skyPreviewOn = skyPreview,
-                        onToggleSkyPreview = if (android.os.Build.VERSION.SDK_INT >= 29) ({ skyPreview = !skyPreview; settings.skyPreview = skyPreview }) else null,
-                        onOpenSky = { showSky = true },
-                        onExportAll = {
-                            if (exportStatus != EXPORTING) scope.launch {
-                                exportStatus = EXPORTING
-                                exportStatus = try {
-                                    val zip = viewModel.exportAll(context.cacheDir, days)
-                                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", zip)
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
-                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                            "Share Health++ export"
-                                        )
-                                    )
-                                    null
-                                } catch (e: Exception) {
-                                    if (e is kotlinx.coroutines.CancellationException) throw e
-                                    "Export failed: ${e.message ?: e.javaClass.simpleName}. Free space and try again."
-                                }
-                            }
-                        }
-                    )
+                    SettingsTabView(settingsUi)
                 }
             }
         }

@@ -55,11 +55,14 @@ fun SkyTabs(
     loadDay: suspend (String) -> com.jcwear.coach.domain.DayReadings.Day? = { null },
     /** The Calendar sheet (MD1) and a past day opened from it, under its own sky (BD4). */
     calendarOpen: Boolean = false, onCloseCalendar: () -> Unit = {}, onOpenDay: (Int) -> Unit = {}, pastIdx: Int? = null, onBackToToday: () -> Unit = {},
+    /** Settings, from the gear on Today (SE1). */
+    settings: SkySettingsArgs? = null,
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
     val sleepScroll = rememberScrollState()
     val trendsScroll = rememberScrollState()
+    val settingsScroll = rememberScrollState()
     val metricScroll = remember(metric) { androidx.compose.foundation.ScrollState(0) }
     // the clock's hour, for the pages' words (the sky follows the clock in SkyHost); re-read on each minute
     val ctx = LocalContext.current
@@ -69,7 +72,7 @@ fun SkyTabs(
     // the whole body's sky (BL1)
     val body = remember(days, pastIdx) { if (pastIdx != null) TodayModels.bodyInputs(days, days[pastIdx].date) else TodayModels.bodyInputs(days) }
     val density = LocalDensity.current
-    SkyHost(body, if (metric != null) metricScroll else when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; MainTab.TRENDS -> trendsScroll; else -> todayScroll }) { pageH ->
+    SkyHost(body, if (metric != null) metricScroll else when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; MainTab.TRENDS -> trendsScroll; MainTab.SETTINGS -> settingsScroll; else -> todayScroll }) { pageH ->
         val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
         val statusH = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
@@ -81,8 +84,10 @@ fun SkyTabs(
         else when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
             MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
+            MainTab.SETTINGS -> settings?.let { SkySettingsPage(it, settingsScroll, frame, onRetrySync) }
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)
-            else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric)
+            else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric,
+                onOpenSettings = { onSelectTab(MainTab.SETTINGS) })
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
         if (calendarOpen) SkyCalendarSheet(days, look, navH, onOpenDay, onCloseCalendar)
