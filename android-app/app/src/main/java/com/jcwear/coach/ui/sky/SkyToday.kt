@@ -104,6 +104,8 @@ internal fun BoxScope.SkyTodayPage(
             Box(Modifier.fillMaxWidth().height(pageH * SkyShapes.LIP - headerH)
                 .clickable(onClickLabel = "Explain the sky") { explain = !explain }
                 .semantics { contentDescription = "Readiness ${m.hero.number}, ${m.hero.word}. ${m.hero.detail}. ${reading.talkback}" }) {
+                // Settings' gear: top right, under Log weight (the user, 2026-11-28: the header had no room on a 360 dp phone)
+                if (lookingBackFrom == null) Box(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 4.dp)) { GearButton(look, onOpenSettings) }
                 Column(Modifier.padding(start = 18.dp, top = 4.dp).widthIn(max = maxSkyText(glass?.skyTextRight ?: 1f, 18.dp))) {
                     Text(m.hero.number, style = SkyType.Hero, color = look.skyInk.primary)
                     Column(Modifier.graphicsLayer { alpha = 1f - (scroll.value / density.density / 90f).coerceIn(0f, 1f) }) {
@@ -120,7 +122,7 @@ internal fun BoxScope.SkyTodayPage(
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, onOpenSettings) { logger?.open() }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday) { logger?.open() }
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -130,7 +132,7 @@ internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp
 
 @RequiresApi(29)
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenSettings: () -> Unit, onLogWeight: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onLogWeight: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics { heading() }) {
             Text(m.date, style = SkyType.Title, color = look.skyInk.primary)
@@ -140,7 +142,6 @@ private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: 
             }
         }
         // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it; a past day: back (BD4)
-        if (!past) { GearButton(look, onOpenSettings); Spacer(Modifier.width(6.dp)) }
         if (past) SkyButton("Back to today", onBackToToday) else Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).drawBehind { drawRect(look.buttonFill) }
             .clickable(role = Role.Button, onClick = onLogWeight).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             ScaleIcon(look.buttonInk); Spacer(Modifier.width(6.dp))

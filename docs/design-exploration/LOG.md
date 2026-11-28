@@ -1947,3 +1947,9 @@ STOP.
 **Open:** on the S21's 360 dp frame the gear and Log weight leave the header line too little room: "Morning check not done" wraps to two lines (the boards' 412 dp had room). The shipped wording of Recent syncs ("· FAILED (BLUETOOTH_OFF) · 0 s") reads like a log line. Sheet `tools/visual-loop/out/st1-sheet.png` (local).
 
 STOP.
+
+**Feedback (the user, 2026-11-28):** "The gear should be in the top right. Otherwise it's good."
+- **The gear moved** out of the header to the hero's top-right corner, under Log weight (20 dp from the edge, as the button); it scrolls away with the hero. The header line has its room back: "Morning check not done" is one line on the 360 dp frame at 15:10, 19:45 and 23:10. A past day has no gear (Back to today is there).
+- At 23:10 the gear sits just under the moon, close but not covering it (as TD1's Log weight pill). Shots `tools/visual-loop/out/st1-gear.png` (local). Unit tests: 196, all pass.
+
+**Approved (2026-11-28):** ST1, with the gear top right.
