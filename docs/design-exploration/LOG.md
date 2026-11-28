@@ -1905,3 +1905,16 @@ STOP.
 **Checked on the S21-shaped emulator** at 15:10 (12 Nov history): usual by now 4,300 (the line said 5,600); 3,535 is 0.82 of it, behind, and Today's tile ("behind pace"), Trends ("↓ Behind your pace", coral), the metric page and Coach ("Behind your usual day. A walk would help.") say the same. Sheet: `tools/visual-loop/out/sp1-sheet.png` (local).
 
 STOP.
+
+## MP3 · Bars and the 95% line on the metric pages (2026-11-28, lock plan §4 step 5, fifth screen, third part)
+
+**Built** (MD3, MD4), in `SkyMetric.kt`'s chart card:
+- **Steps** (Week, Month, 3M): a bar per day from zero; outside your normal hollow in green or coral; today solid "so far" inside a dashed outline up to the day as usual (SP2's "about 8,900", the same number as Trends and the Today chart). Today's chip is the pace word ("↓ Behind your pace"), not "Lowest in 5 days" (an unfinished day against whole ones).
+- **Skin temp** (Week, Month, 3M): a bar per night up or down from zero (your average), a zero line, your normal as the band, nights outside it hollow in coral either way (closer to zero is better).
+- **Blood oxygen**: the 95% line dashed in the glass's bad colour; only nights under 95% ringed (the ± 1 band alone rang ordinary 96% nights); a night under it says "↓ Below 95%".
+- Year stays a weekly line for all three (365 bars are too thin).
+- Unit tests: 191, all pass (drawing only).
+
+**Checked on the S21-shaped emulator** at 15:10 (12 Nov history): Steps Month and Week, Skin temp Month, Blood oxygen 3M (two nights under 95% ringed). The chip fix came after these shots. Sheet `tools/visual-loop/out/mp3-sheet.png` (local).
+
+STOP.

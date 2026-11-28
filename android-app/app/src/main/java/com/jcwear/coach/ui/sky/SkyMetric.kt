@@ -67,6 +67,7 @@ import com.jcwear.coach.domain.Metrics
 import com.jcwear.coach.domain.PartUnit
 import com.jcwear.coach.domain.Smoothing
 import com.jcwear.coach.domain.Status
+import com.jcwear.coach.domain.TrendsPage
 import com.jcwear.coach.domain.dayMonth
 import com.jcwear.coach.domain.partsFor
 import com.jcwear.coach.domain.readinessMissingLine
@@ -129,7 +130,7 @@ internal fun BoxScope.SkyMetricPage(
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
                 RangeControl(ranges, range, look, onRange)
                 if (range == "Today") TodayCards(metricId, days, hour, look, loadDay)
-                else ChartCard(metricId, days, range, selIdx, onSelIdx, look)
+                else ChartCard(metricId, days, range, selIdx, onSelIdx, look, hour)
                 PartsCard(metricId, days, selIdx.coerceIn(0, days.lastIndex), look)
                 val (t, l, v) = remember(def, days, range, units) { MetricPage.average(def, days, range, units) }
                 if (range != "Today" && (def.showBaseline || def == Metrics.weight)) GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
@@ -188,7 +189,7 @@ private fun statusColor(st: Status, look: SkyGlassLook) = when (st) { Status.GOO
  */
 @RequiresApi(29)
 @Composable
-private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, selIdx0: Int, onSelIdx: (Int) -> Unit, look: SkyGlassLook) {
+private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, selIdx0: Int, onSelIdx: (Int) -> Unit, look: SkyGlassLook, hour: Double) {
     val def = Metrics.byId(metricId)
     val units = LocalUnitSystem.current
     val logger = LocalWeightLogger.current
@@ -200,12 +201,20 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
     val vals = remember(days, metricId, n) { days.subList(first, days.size).map(def.extract) }
     val st = remember(days, metricId, n) { days.subList(first, days.size).map { d ->
         val v = def.extract(d); val b = MetricInsights.baseline(def, days, d.date)
-        if (v == null || b == null) Status.NORMAL else MetricInsights.status(def, v, b) } }
+        if (metricId == "spo2") (if (v != null && v < SPO2_LOW) Status.BAD else Status.NORMAL)
+        else if (v == null || b == null) Status.NORMAL else MetricInsights.status(def, v, b) } }
+    // MD3, MD4: steps and skin temp as bars from zero (Year stays a line: 365 bars are too thin)
+    val bars = (metricId == "steps" || metricId == "skinTemp") && range != "Year"
+    val stepsProj = remember(days, metricId, (hour * 4).toInt()) { if (metricId == "steps") TrendsPage.row(def, days, hour).series.last() else null }
     val segs = remember(vals, range) {
         if (def.sparse) listOf(weightLine(days).filter { it.first >= first }.map { (i, v) -> i - first to v }) else Smoothing.forRange(vals, range) }
     val band = remember(days, metricId) { MetricInsights.baseline(def, days, days.last().date)?.band(def) }
-    val (chip, chipSt) = remember(days, metricId, selIdx) {
+    val (chip, chipSt) = remember(days, metricId, selIdx, (hour * 4).toInt()) {
         if (def.sparse || def.extract(sel) == null) "" to Status.NORMAL
+        else if (metricId == "spo2" && def.extract(sel)!! < SPO2_LOW) "↓ Below 95%" to Status.BAD
+        // today's steps are not a whole day yet: the pace word, as the hero and Trends (never "Lowest in 5 days" at 15:10)
+        else if (metricId == "steps" && selIdx == days.lastIndex) TrendsPage.row(def, days, hour).let { r ->
+            (if (r.dir == 0) "On pace" else "${if (r.dir > 0) "↑" else "↓"} ${r.word}") to when (r.tone) { TrendsPage.Tone.GOOD -> Status.GOOD; TrendsPage.Tone.BAD -> Status.BAD; else -> Status.NORMAL } }
         else MetricInsights.chip(def, days, sel.date, units).let { (t, s) -> (MetricInsights.extremeLabel(def, days, sel.date) ?: t) to s } }
     val tm = rememberTextMeasurer()
     val ink = look.ink.primary; val sub = look.ink.secondary
@@ -228,7 +237,8 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
                     onSelIdx(first + (((o.x - inset) / (w - 2 * inset)).coerceIn(0f, 1f) * (n - 1)).roundToInt().coerceIn(0, n - 1)) } }) {
                 val right = 34.dp.toPx(); val bottom = 18.dp.toPx(); val w = size.width - right; val h = size.height - bottom
                 val pad = (if (def.sparse) 1.0 else (present.max() - present.min()).coerceAtLeast(1.0) * .12)
-                val lo = (present + listOfNotNull(band?.first)).min() - pad; val hi = (present + listOfNotNull(band?.second)).max() + pad
+                val extra = listOfNotNull(band?.first, band?.second, if (metricId == "spo2") SPO2_LOW else null, stepsProj) + (if (bars) listOf(0.0) else emptyList())
+                val lo = (present + extra).min() - (if (metricId == "steps" && bars) 0.0 else pad); val hi = (present + extra).max() + pad
                 val inset = 12.dp.toPx()  // end labels centre under their day
                 fun x(i: Int) = if (n <= 1) w / 2 else inset + i.toFloat() / (n - 1) * (w - 2 * inset)
                 fun y(v: Double) = (h - 6.dp.toPx() - (v - lo) / (hi - lo) * (h - 12.dp.toPx())).toFloat()
@@ -246,10 +256,30 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
                 }
                 val sx = x(selIdx - first)
                 drawLine(ink.copy(alpha = .55f), Offset(sx, 0f), Offset(sx, h), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
-                val path = Path(); segs.forEach { s -> s.forEachIndexed { k, (i, v) -> if (k == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) } }
-                drawPath(path, ink.copy(alpha = .85f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (metricId == "spo2") drawLine(look.bad, Offset(0f, y(SPO2_LOW)), Offset(w, y(SPO2_LOW)), 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
                 val week = range == "Week"
-                vals.forEachIndexed { i, v ->
+                if (bars) {
+                    // each day a bar from zero; outside your normal hollow in good / bad; today's steps solid so far, dashed to the day as usual
+                    val bw = ((w - 2 * inset) / n * .62f).coerceIn(1.5.dp.toPx(), 18.dp.toPx())
+                    val y0 = y(0.0)
+                    vals.forEachIndexed { i, v ->
+                        if (v == null) return@forEachIndexed
+                        val top = minOf(y(v), y0); val bh = kotlin.math.abs(y(v) - y0).coerceAtLeast(1.dp.toPx())
+                        val tl = Offset(x(i) - bw / 2, top); val sz = Size(bw, bh)
+                        val today = first + i == days.lastIndex
+                        if (today && stepsProj != null && stepsProj > v) drawRect(ink.copy(alpha = .7f), Offset(x(i) - bw / 2, y(stepsProj)), Size(bw, y0 - y(stepsProj)),
+                            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))))
+                        when {
+                            st[i] != Status.NORMAL && !today -> drawRect(statusColor(st[i], look), tl, sz, style = Stroke(1.4.dp.toPx()))
+                            else -> drawRect(ink.copy(alpha = if (first + i == selIdx || today) 1f else .55f), tl, sz)
+                        }
+                    }
+                    if (metricId == "skinTemp") drawLine(ink.copy(alpha = .5f), Offset(0f, y0), Offset(w, y0), 1.dp.toPx())
+                }
+                val path = Path(); if (!bars) segs.forEach { s -> s.forEachIndexed { k, (i, v) -> if (k == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) } }
+                drawPath(path, ink.copy(alpha = .85f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (!bars) vals.forEachIndexed { i, v ->
                     if (v == null) return@forEachIndexed
                     val c = Offset(x(i), y(v))
                     val out = st[i] != Status.NORMAL
@@ -267,6 +297,9 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
             }
             val legend = when {
                 def.sparse -> "— 7-day average · ● entries · tap a day to log or change it"
+                metricId == "steps" && bars -> "▮ each day · ▯ outside your normal · today: so far" + (stepsProj?.let { ", ┆ about ${def.format((it / 100).roundToInt() * 100.0, units)} as usual" } ?: "") + " · band = your normal"
+                metricId == "skinTemp" && bars -> "▮ each night vs your average · ▯ outside your normal · band = your normal"
+                metricId == "spo2" -> listOfNotNull(Smoothing.label(range)?.let { "— $it" } ?: "● daily values", "○ under 95%", "┄ 95%: under it is a low night", "band = your normal".takeIf { band != null }).joinToString(" · ")
                 else -> listOfNotNull(Smoothing.label(range)?.let { "— $it" } ?: "● daily values", "○ outside your normal".takeIf { def.showBaseline }, "band = your normal".takeIf { band != null }).joinToString(" · ")
             }
             Text(legend, style = SkyType.Label, color = sub, modifier = Modifier.padding(top = 4.dp))
@@ -319,3 +352,6 @@ private fun PartsCard(metricId: String, days: List<DayMetrics>, idx: Int, look: 
         }
     }
 }
+
+/** Blood oxygen under this is a low night (MD4): the only nights ringed on its chart. */
+private const val SPO2_LOW = 95.0
