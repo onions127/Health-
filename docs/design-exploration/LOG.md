@@ -1890,3 +1890,18 @@ STOP.
 **Open:** two "usual by now" for steps. The hero, Trends, Today's tile and Coach judge the pace on a straight line from 07:00 to 21:00 (BD4's one threshold); the Today chart draws your measured usual day, which at 15:10 here is lower than the line (the hero says "Usually 5,600 by now"; the curve is near 4,000). One rule should own both; the measured curve is the truer one. **Not yet:** Steps Month as bars with today "so far", skin temp as bars from zero, blood oxygen's 95% line, the Calendar.
 
 STOP.
+
+**Decided (the user, 2026-11-28):** one "usual by now" for steps, the truer one: your own day by the hour. Then: continue.
+
+## SP2 · Steps against your own day by the hour (2026-11-28)
+
+**Changed** (app; replaces BD4's straight line where the data allows): every screen that judges steps "by now" reads one curve.
+- **`DayMetrics.stepsByHour`**: each day's running total before every hour, from the band's step epochs (`DailySeriesRepository`).
+- **`domain/StepsPace.kt`**: your usual running total at each hour = the mean of the 30 days before that have steps (the same days your steps normal uses), from 7 such days; between the hours by straight interpolation; never under 5% of your full day (a few early steps are not "ahead"). Before 7 days, the straight line 07:00 → 21:00 stands in. The thresholds stay BD4's (ahead ≥ 1.15, behind < 0.85).
+- **Its readers:** the metric page's hero ("Usually 4,300 by now · 765 behind"), Trends' Steps row (its line now ends on "done + the rest of your usual day", as the Today chart's "about 8,900"), Today's steps tile, Coach's afternoon read, and BodySky's afternoon cumulus (`BodyInputs.stepsCurve`, kept with the live activity when the day's sky is settled). The Today chart's usual line and band read the same days.
+- **Parity:** the prototype's fixtures carry no curve, so BodySky and CoachRules fall back to the straight line there and the parity tests are unchanged; the prototype boards still draw the line.
+- Unit tests: 191, all pass (new `DayReadingsTest.usualByNow`; the golden keeps its text and checks that each day's hours add up to its steps).
+
+**Checked on the S21-shaped emulator** at 15:10 (12 Nov history): usual by now 4,300 (the line said 5,600); 3,535 is 0.82 of it, behind, and Today's tile ("behind pace"), Trends ("↓ Behind your pace", coral), the metric page and Coach ("Behind your usual day. A walk would help.") say the same. Sheet: `tools/visual-loop/out/sp1-sheet.png` (local).
+
+STOP.

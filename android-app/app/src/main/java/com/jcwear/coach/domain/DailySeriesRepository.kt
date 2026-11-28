@@ -38,6 +38,8 @@ data class DayMetrics(
     /** skinTempC - skinTempBaseC; null without a baseline. Readiness uses this same number. */
     val skinTempDeltaC: Double? = null,
     val steps: Int? = null,
+    /** The running total before each hour 0..24 (StepsPace: your usual day by the hour). */
+    val stepsByHour: List<Int>? = null,
     val distanceKm: Double? = null,
     val caloriesKcal: Double? = null,
     /** True when calories come from the weight-based estimate, not the band (D10). */
@@ -146,6 +148,7 @@ fun buildDaySeries(
                 ?.let { s -> s.take((s.size * 0.15).roundToInt().coerceAtLeast(1)).average() }?.round1(),
             spo2Pct = spo2ByDay[d]?.map { it.spo2Pct.toDouble() }?.average()?.round1(),
             steps = steps,
+            stepsByHour = stepsByDay[d]?.let { recs -> StepsPace.byHour(recs.mapNotNull { r -> SleepAndReadinessEngine.parseDateTime(r.deviceTime)?.let { it.hour to r.steps } }) },
             distanceKm = distanceKm(steps, stepsByDay[d]?.sumOf { it.distanceKm }, heightCm),
             caloriesKcal = kcal?.first,
             caloriesEstimated = kcal?.second == true,

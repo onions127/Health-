@@ -80,7 +80,7 @@ object CoachRules {
         }
         if (hour < 18) {
             val known = b.stepsUsual != null
-            val p = if (known) steps / max(1.0, b.stepsUsual!! * dayFrac(hour)) else 1.0
+            val p = if (known) steps / max(1.0, StepsPace.usualBy(b.stepsCurve, hour, b.stepsUsual!!)) else 1.0
             val pace = if (p >= T.ahead) "ahead" else if (p < T.behind) "behind" else "on"
             val d = "${grouped(steps)} steps by ${clock(hour)} · strain ${num(strain)}${if (known) ", your usual ${b.strainUsual?.let(::num)}" else ""}"
             if (s.storm) return Read("pm.storm", "Rest is the plan today.", d)

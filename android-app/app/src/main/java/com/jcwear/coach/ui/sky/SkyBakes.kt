@@ -73,7 +73,7 @@ object SkyBakes {
         val prev = if (p.getInt("bodyDay", -1) == day) p.getString("body", null)?.let(com.jcwear.coach.domain.sky.DaySky::decode) else null
         // kept, with today's activity (the live layer: cumulus building ahead of pace)
         if (prev != null && !com.jcwear.coach.domain.sky.DaySky.material(prev, body))
-            return prev.copy(steps = body.steps, stepsUsual = body.stepsUsual, strain = body.strain, strainUsual = body.strainUsual)
+            return prev.copy(steps = body.steps, stepsUsual = body.stepsUsual, stepsCurve = body.stepsCurve, strain = body.strain, strainUsual = body.strainUsual)
         p.edit().putString("body", com.jcwear.coach.domain.sky.DaySky.encode(body)).putInt("bodyDay", day).apply()
         return body
     }

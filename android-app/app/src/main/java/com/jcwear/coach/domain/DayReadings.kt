@@ -39,32 +39,21 @@ object DayReadings {
         return Day(pts, asleep, check)
     }
 
-    /** Running total at each hour 0..24 from the day's step epochs. */
-    private fun byHour(epochs: List<Pair<LocalDateTime, Double>>): List<Double> {
-        val sorted = epochs.sortedBy { it.first }
-        return (0..24).map { h -> sorted.filter { it.first.hour < h || h == 24 }.sumOf { it.second } }
-    }
-
-    private fun pct(xs: List<Double>, q: Double): Double { val s = xs.sorted(); return s[((s.size - 1) * q).roundToInt()] }
 
     /**
      * Steps today: the running total at each epoch, and your usual day from the 30 days before (days with steps only; from
      * [MIN_BASELINE_DAYS] of them, else no usual line).
      */
-    fun steps(epochs: List<Pair<LocalDateTime, Double>>, date: LocalDate): Day {
+    fun steps(epochs: List<Pair<LocalDateTime, Double>>, date: LocalDate, days: List<DayMetrics>): Day {
         var run = 0.0
         val today = epochs.filter { it.first.toLocalDate() == date }.sortedBy { it.first }
         val pts = listOf(Point(0, 0.0)) + today.map { run += it.second; Point(minOf(it.first), run) }
-        val before = epochs.filter { it.first.toLocalDate().isBefore(date) && !it.first.toLocalDate().isBefore(date.minusDays(30)) }
-            .groupBy { it.first.toLocalDate() }.values.map(::byHour).filter { it.last() > 0 }
-        if (before.size < MIN_BASELINE_DAYS) return Day(pts)
-        val hours = 0..24
-        return Day(pts, usual = hours.map { h -> before.map { it[h] }.average() },
-            usualLo = hours.map { h -> pct(before.map { it[h] }, .25) }, usualHi = hours.map { h -> pct(before.map { it[h] }, .75) })
+        val usual = StepsPace.usualCurve(days, date) ?: return Day(pts)
+        return Day(pts, usual = usual, usualLo = StepsPace.spread(days, date, .25), usualHi = StepsPace.spread(days, date, .75))
     }
 
     /** Your usual running total at [min] minutes, between the hours. */
-    fun usualAt(d: Day, min: Int): Double? = d.usual?.let { u -> val h = (min / 60).coerceIn(0, 23); u[h] + (u[h + 1] - u[h]) * (min % 60) / 60.0 }
+    fun usualAt(d: Day, min: Int): Double? = d.usual?.let { StepsPace.at(it, min / 60.0) }
 
     /** "If the rest goes as usual": what is done plus what your usual day adds from now on. */
     fun projection(d: Day, nowMin: Int): Double? = d.usual?.let { u -> (d.points.lastOrNull()?.v ?: 0.0) + u[24] - usualAt(d, nowMin)!! }

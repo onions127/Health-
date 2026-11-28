@@ -70,7 +70,7 @@ class DashboardViewModel(
             "rhr" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllHrRecords(), { it.deviceTime }) { r -> r.bpm.takeIf { it in 38..205 }?.toDouble() }, day.date, day.copy(morningCheck = null))
             "spo2" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllSpo2Records(), { it.deviceTime }) { r -> r.spo2Pct.takeIf { it in 85..100 }?.toDouble() }, day.date, day.copy(morningCheck = null))
             "skinTemp" -> com.jcwear.coach.domain.DayReadings.readings(recs(database.getAllTempRecords(), { it.deviceTime }) { r -> r.tempC.takeIf { it in 31.0..41.0 } }, day.date, day.copy(morningCheck = null))
-            "steps" -> com.jcwear.coach.domain.DayReadings.steps(recs(database.getAllStepRecords(), { it.deviceTime }) { it.steps.toDouble() }, day.date)
+            "steps" -> com.jcwear.coach.domain.DayReadings.steps(recs(database.getAllStepRecords(), { it.deviceTime }) { it.steps.toDouble() }, day.date, days)
             else -> null
         }
     }

@@ -128,7 +128,7 @@ object BodySky {
 
         // activity: cumulus building through the afternoon (only where there is cumulus to build)
         var pace: Double? = null
-        if (b.steps != null && b.stepsUsual != null) { val dayFrac = clamp((hour - 7) / 14, .05, 1.0); pace = b.steps / max(1.0, b.stepsUsual * dayFrac) }
+        if (b.steps != null && b.stepsUsual != null) pace = b.steps / max(1.0, com.jcwear.coach.domain.StepsPace.usualBy(b.stepsCurve, hour, b.stepsUsual))
         if (b.strain != null && b.strainUsual != null) pace = max(pace ?: 0.0, b.strain / max(1.0, b.strainUsual))
         var lActivity: Double? = null
         if (pace != null) {

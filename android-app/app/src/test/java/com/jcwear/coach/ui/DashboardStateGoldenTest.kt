@@ -49,10 +49,12 @@ class DashboardStateGoldenTest {
             // Per-minute epochs are left out; times and stage totals pin the session.
             val s = d.sleep?.let { "${it.startTime}..${it.endTime} asleep=${it.totalSleepMin} deep=${it.deepMin} rem=${it.remMin} awake=${it.awakeMin}" }
             // Breakdowns are checked below; the golden keeps the pre-S3 projection.
-            "${d.copy(sleep = null, sleepParts = null, recoveryParts = null, dailyParts = null, readinessParts = null)}".replace(", sleepParts=null, recoveryParts=null, dailyParts=null, readinessParts=null", "") + " sleep=$s"
+            "${d.copy(sleep = null, sleepParts = null, recoveryParts = null, dailyParts = null, readinessParts = null, stepsByHour = null)}".replace(", sleepParts=null, recoveryParts=null, dailyParts=null, readinessParts=null", "").replace(", stepsByHour=null", "") + " sleep=$s"
         } + "\n"
         // S3: every shown score is its breakdown's score, so the sheet can't disagree with the number.
         days.forEach { d ->
+            // StepsPace: the day by the hour adds up to the day (checked here, kept out of the golden)
+            assertEquals(d.steps, d.stepsByHour?.get(24))
             assertEquals(d.sleepScore, d.sleepParts?.score)
             assertEquals(d.recovery, d.recoveryParts?.score)
             assertEquals(d.daily, d.dailyParts?.score)

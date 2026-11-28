@@ -48,8 +48,6 @@ object TodayModels {
 
     private fun usual(def: MetricDef, days: List<DayMetrics>, date: LocalDate) = MetricInsights.baseline(def, days, date)
 
-    /** The usual day accrues 07:00 → 21:00 (CoachRules). */
-    private fun dayFrac(h: Double) = min(1.0, max(.05, (h - 7) / 14))
 
     /**
      * @param hour the clock, for the steps pace. @param syncFailed the sync pill's text when the last sync failed.
@@ -109,7 +107,7 @@ object TodayModels {
         val stepsSub = when {
             day.steps == null -> null
             stepsUsual == null -> "learning your day"
-            else -> { val p = day.steps / max(1.0, stepsUsual * dayFrac(hour))
+            else -> { val p = day.steps / max(1.0, StepsPace.usualBy(StepsPace.usualCurve(days, date), hour, stepsUsual))
                 if (p >= CoachRules.T.ahead) "ahead of pace" else if (p < CoachRules.T.behind) "behind pace" else "on pace" }
         }
         val steps = TodayModel.Tile("Steps", day.steps?.let { String.format(Locale.US, "%,d", it) } ?: "0", stepsSub)
@@ -133,7 +131,7 @@ object TodayModels {
             readiness = day.readiness?.toDouble(), readinessUsual = usual(Metrics.readiness, days, date)?.mean,
             sleepScore = day.sleepScore?.toDouble(), sleepMin = day.sleepMin?.toDouble(), sleepUsual = whole(usual(Metrics.sleep, days, date)?.mean),
             hrv = day.scoreHrvMs?.roundToInt()?.toDouble(), hrvMin = hrv?.low?.roundToInt()?.toDouble(), hrvMax = hrv?.high?.roundToInt()?.toDouble(),
-            steps = day.steps?.toDouble(), stepsUsual = whole(usual(Metrics.steps, days, date)?.mean),
+            steps = day.steps?.toDouble(), stepsUsual = whole(usual(Metrics.steps, days, date)?.mean), stepsCurve = StepsPace.usualCurve(days, date),
             strain = day.strain100?.toDouble(), strainUsual = whole(usual(Metrics.strain, days, date)?.mean),
             skinTemp = day.skinTempDeltaC, rhr = day.rhrBpm, rhrUsual = whole(usual(Metrics.rhr, days, date)?.mean),
             onsetUsual = usualOnset(days, date), nights = mainOnsets(days, date).size,

@@ -40,7 +40,6 @@ object MetricPage {
         return "$lo–$hi" + when (u) { null -> ""; "%" -> "%"; else -> " $u" }
     }
 
-    private fun dayFrac(h: Double) = min(1.0, max(.05, (h - 7) / 14))
 
     fun hero(def: MetricDef, days: List<DayMetrics>, hour: Double, units: UnitSystem = UnitSystem.SI): Hero {
         val day = days.last()
@@ -63,10 +62,10 @@ object MetricPage {
         val word = when { v == null -> "No data yet today"; row.band == null -> "Learning your normal"; row.dir == 0 -> if (def == Metrics.steps) "On pace" else "Within normal"
             else -> "${if (row.dir > 0) "↑" else "↓"} ${row.word}" }
         if (def == Metrics.steps && base != null) {
-            val usual = (base.mean * dayFrac(hour) / 100).roundToInt() * 100
+            val usual = (StepsPace.usualBy(StepsPace.usualCurve(days, day.date), hour, base.mean) / 100).roundToInt() * 100
             val full = String.format(Locale.US, "%,d", (base.mean / 100).roundToInt() * 100)
             val detail = when {
-                dayFrac(hour) >= 1 -> "Your usual day $full"
+                StepsPace.line(hour) >= 1 -> "Your usual day $full"
                 usual < 500 -> "Your day is starting · A full day is usually $full"
                 v == null -> "Usually ${String.format(Locale.US, "%,d", usual)} by now"
                 else -> { val d = (v - usual).roundToInt()

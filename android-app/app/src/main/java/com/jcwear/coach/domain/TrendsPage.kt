@@ -49,8 +49,6 @@ object TrendsPage {
     const val ILL = "Skin temp and resting HR are both up: your body may be fighting something"
     const val HAZE = "Skin temp and resting HR are a little up: your body is under some load"
 
-    /** The usual day accrues 07:00 → 21:00 (CoachRules, Today's steps tile). */
-    private fun dayFrac(h: Double) = min(1.0, max(.05, (h - 7) / 14))
 
     /** Today's value: HRV is the score's (the morning check when done, else the night's), as Today's tile shows it. */
     private fun todayValue(def: MetricDef, d: DayMetrics) = if (def == Metrics.hrv) d.scoreHrvMs else def.extract(d)
@@ -77,12 +75,13 @@ object TrendsPage {
         var dir: Int; var word: String
         if (def == Metrics.steps) {
             // judged against your usual pace for the hour (brief rule; one threshold with BodySky and Coach, BD4)
-            val pace = dayFrac(hour)
-            val p = v / max(1.0, base.mean * pace)
+            val pace = StepsPace.line(hour)   // the words: "so far" until 21:00
+            val usualNow = StepsPace.usualBy(StepsPace.usualCurve(days, date), hour, base.mean)
+            val p = v / max(1.0, usualNow)
             dir = if (p >= CoachRules.T.ahead) 1 else if (p < CoachRules.T.behind) -1 else 0
             word = if (pace < 1) (if (dir > 0) "Ahead of your pace" else if (dir < 0) "Behind your pace" else "")
             else (if (dir > 0) "Above your usual" else if (dir < 0) "Below your usual" else "")
-            series[series.lastIndex] = v / pace
+            series[series.lastIndex] = v + max(0.0, base.mean - usualNow)   // the rest of today as usual
         } else {
             val st = MetricInsights.status(def, v, base)
             dir = if (st == Status.NORMAL) 0 else if (def.direction == Direction.CLOSER_TO_ZERO_IS_BETTER) (if (v > 0) 1 else -1) else (if (v > base.mean) 1 else -1)
@@ -94,7 +93,7 @@ object TrendsPage {
     }
 
     private fun text(def: MetricDef, v: Double, hour: Double, units: UnitSystem) =
-        def.format(v, units) + if (def == Metrics.steps && dayFrac(hour) < 1) " so far" else ""
+        def.format(v, units) + if (def == Metrics.steps && StepsPace.line(hour) < 1) " so far" else ""
 
     /** "A, B and C". */
     private fun list(a: List<String>) = if (a.size < 2) a.joinToString() else a.dropLast(1).joinToString(", ") + " and " + a.last()

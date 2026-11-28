@@ -17,7 +17,9 @@ data class BodyInputs(
     val steps: Double? = null, val stepsUsual: Double? = null,
     val strain: Double? = null, val strainUsual: Double? = null,
     val skinTemp: Double? = null, val rhr: Double? = null, val rhrUsual: Double? = null,
-    val onsetUsual: Double? = null, val nights: Int? = null
+    val onsetUsual: Double? = null, val nights: Int? = null,
+    /** Your usual steps by the hour (StepsPace); null = the straight line 07:00 to 21:00 (the prototype's rule). */
+    val stepsCurve: List<Double>? = null,
 )
 
 /** Number formatting the prototype's sentences use (JavaScript's), so the app says exactly what the boards showed. */
