@@ -1971,7 +1971,7 @@ STOP.
 
 STOP.
 
-**Approved (2026-11-28):** not yet; the user's feedback on MK1 went to Today's header (TD2) first.
+**Feedback on MK1** went to Today's header first (TD2, below); MK1 approved with it.
 
 ## TD2 · A plain cog top right, Log weight on the cards (2026-11-28)
 
@@ -1984,5 +1984,24 @@ STOP.
 - Unit tests: 202, all pass.
 
 **Checked on the S21-shaped emulator** (12 Nov history) at 15:10, 19:45 and 23:10, top and scrolled. The weight card sits under Daily score, so it needs a short scroll on a 360 × 780 dp phone (this history has no weight entry: "—"). Sheet `tools/visual-loop/out/td2-sheet.png` (local).
+
+STOP.
+
+**Approved (2026-11-28):** TD2 and MK1.
+
+## WL1 · Log weight on the sky (2026-11-28, lock plan §4 step 5, last screen)
+
+**Built** (WT1 B, UH1, TD2; app, behind "Sky (preview)"):
+- **`ui/sky/SkyWeight.kt`**: from the weight card's *Log weight* (and every other place that logs weight), a glass sheet over the page: the number large (56 sp light) between − / + (48 dp rings, a tenth each); the **ruler** under it (a tick per tenth 14 dp apart, longer at the half, labelled at the whole, faded at the ends, the centre line 3 dp): drag it, the number follows a tenth per tick; the change line under the number ("-0.3 kg since 9 Nov", "Same as 9 Nov", "Your first entry"); the day chip (any day in the series, the shipped date picker), "Tap the number to type it" or "Replaces 63.9 kg"; *Save* / *Update* (56 dp, blue by day, the white pill at night). Tap the number to type it (decimal keyboard; the sheet rides above it); with no weight to start from it opens typing.
+- **Out of range** (UH1): "! Enter 30.0 to 300.0 kg · did you mean 63.9?" in the glass's bad colour with the mark; Save / Update waits, outlined. A failed save stays in the sheet: "! Couldn't save … · Retry".
+- **Snackbar** on the sky in solid ink (`SkyColors.Snack`, white text, light-blue Undo), "Saved 63.7 kg for 12 Nov · Undo" (the shipped logger, unchanged).
+- **`WeightLogSheetState`** (shared with the shipped sheet): `nudge`, `value`, `diffLine`; the range error offers the likely decimal (639 → 63.9) on both.
+- **Found and fixed:** the save ran in the sheet's own scope, which closes with it, so the snackbar (and Undo) never showed; it runs in the page's scope now. The activity is `adjustResize` (the window panned and the keyboard covered the sheet).
+- Tokens: `SkyType.Entry` (56 sp), `SkyType.Button` (16 sp, the sheets' buttons; MK1's too).
+- Unit tests: 203, all pass (new `WeightTest.nudgeAndTheChange`; the range test has the guess).
+
+**Checked on the S21-shaped emulator** (12 Nov, 07:15 and 23:10): the first entry typed (for 9 Nov through the day chip), today's entry on the ruler, dragged and nudged to Update, the snackbar with Undo, 639 out of range with the keyboard, night glass. Sheet `tools/visual-loop/out/wl1-sheet.png` (local).
+
+**Not done:** the board's "✓ 63.9 kg" button after saving (TD2 moved Log weight to the weight card, which now shows the entry and "today"); lb not seen on a device (unit-tested).
 
 STOP.

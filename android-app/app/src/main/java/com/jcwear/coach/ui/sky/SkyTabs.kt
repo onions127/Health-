@@ -94,5 +94,11 @@ fun SkyTabs(
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
         if (calendarOpen) SkyCalendarSheet(days, look, navH, onOpenDay, onCloseCalendar)
         if (checkSheet != null) SkyCheckSheet(checkSheet, days, look, gestureH)
+        // Log weight on the glass (WL1, WT1 B): the logger draws no bottom sheet of its own while the sky is shown
+        val weightScope = androidx.compose.runtime.rememberCoroutineScope()
+        com.jcwear.coach.ui.LocalWeightLogger.current?.let { logger ->
+            androidx.compose.runtime.DisposableEffect(logger) { logger.skySheet = true; onDispose { logger.skySheet = false } }
+            logger.sheet?.let { SkyWeightSheet(it, logger, look, gestureH, weightScope) }
+        }
     }
 }

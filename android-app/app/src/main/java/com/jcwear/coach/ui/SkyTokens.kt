@@ -47,6 +47,8 @@ object SkyColors {
     // the button over the sky: the first that reaches 3.1:1 against the sky behind it (GlassRule.BUTTON_FILLS)
     /** Settings' switches on the glass (SE1, NT1): the day blue, a lighter blue at night (the night button is white). */
     val ToggleNight = Color(0xFF5B8FD6)
+    /** WT1's snackbar on the sky: solid ink at 94%, white text, a light-blue action. */
+    val Snack = Color(0xF00E2A43); val SnackAction = Color(0xFFA8CBFF)
     val ButtonBlue = Color(0xFF0B5FA5); val ButtonPill = Color(0xFFFFFFFF); val ButtonPillInk = Color(0xFF0B3A66); val ButtonNavy = Color(0xFF082F5A)
 
     /** A packed 0xRRGGBB from [GlassRule], opaque. */
@@ -76,6 +78,10 @@ object SkyType {
     val HeroWord = TextStyle(fontSize = 23.sp, lineHeight = 29.sp)
     /** A measurement in a card (58 bpm): light, like the hero. */
     val Measure = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Light, lineHeight = 33.sp)
+    /** A number being entered (WT1's weight). */
+    val Entry = TextStyle(fontSize = 56.sp, fontWeight = FontWeight.Light, lineHeight = 60.sp, letterSpacing = (-0.02).em)
+    /** The sheets' 56 dp buttons. */
+    val Button = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
     /** A tile's value (7h 20m). */
     val Value = TextStyle(fontSize = 29.sp, fontWeight = FontWeight.Medium, lineHeight = 36.sp)
     /** Coach's read of the day on the sky (CO1): one sentence, at most two lines, balanced. */
@@ -90,7 +96,7 @@ object SkyType {
     /** Tile labels, legends, footnotes: the floor. */
     val Label = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     const val MIN_SP = 12f
-    val all = listOf(Hero, HeroNight, HeroWord, Measure, Value, Read, Title, Body, BodyStrong, Unit, Chip, Small, Label)
+    val all = listOf(Hero, HeroNight, HeroWord, Measure, Entry, Button, Value, Read, Title, Body, BodyStrong, Unit, Chip, Small, Label)
 }
 
 /** Ink for one surface: primary and secondary text. */

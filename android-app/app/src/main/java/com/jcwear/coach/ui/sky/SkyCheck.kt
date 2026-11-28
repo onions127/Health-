@@ -137,7 +137,7 @@ private fun SheetButton(label: String, outlined: Boolean, look: SkyGlassLook, on
     Box(Modifier.fillMaxWidth().height(56.dp).clip(shape)
         .then(if (outlined) Modifier.border(1.5.dp, look.ink.primary.copy(alpha = .45f), shape) else Modifier.drawBehind { drawRect(fill) })
         .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, style = SkyType.BodyStrong.copy(fontSize = SkyType.Body.fontSize * 16 / 15),
+        Text(label, style = SkyType.Button,
             color = if (outlined) look.ink.primary else if (pill) SkyColors.ButtonPillInk else SkyColors.InkNightPrimary)
     }
 }
