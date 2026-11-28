@@ -1857,3 +1857,5 @@ STOP.
 - Shots: `tools/visual-loop/out/ts1-*.png`, sheet `out/ts1-sheet.png` (local).
 
 STOP.
+
+**Approved (the user, 2026-11-28):** TS1, on the condition that above your pace or your normal is drawn exactly like behind, in green. It is one code path (the bar, the arrow and word, today's dot and ring), only the colour differs; `TrendsPageTest.stepsPace` now holds ahead and above-your-usual as good, behind as bad.

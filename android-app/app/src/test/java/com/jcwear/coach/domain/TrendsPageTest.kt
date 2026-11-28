@@ -60,11 +60,14 @@ class TrendsPageTest {
         // 15:10: the usual day is 8.17/14 done, so 9000 × 0.583 = 5250 is the pace
         val ahead = row(TrendsPage.page(days { it.copy(steps = 6400) }, 15 + 10 / 60.0), "steps")
         assertEquals(1, ahead.dir); assertEquals("Ahead of your pace", ahead.word); assertEquals("6,400 so far", ahead.text)
+        // the user (TS1): ahead or above is drawn exactly like behind, in green (same bar, arrow, word and ring)
+        assertEquals(TrendsPage.Tone.GOOD, ahead.tone)
+        assertEquals(TrendsPage.Tone.BAD, row(TrendsPage.page(days { it.copy(steps = 4000) }, 15 + 10 / 60.0), "steps").tone)
         assertEquals(6400 / ((15 + 10 / 60.0 - 7) / 14), ahead.series.last()!!, 1e-6)
         assertEquals("Behind your pace", row(TrendsPage.page(days { it.copy(steps = 4000) }, 15 + 10 / 60.0), "steps").word)
         assertEquals(0, row(TrendsPage.page(days { it.copy(steps = 5300) }, 15 + 10 / 60.0), "steps").dir)
         val evening = row(TrendsPage.page(days { it.copy(steps = 12000) }, 22.0), "steps")
-        assertEquals("Above your usual", evening.word); assertEquals("12,000", evening.text)
+        assertEquals("Above your usual", evening.word); assertEquals("12,000", evening.text); assertEquals(TrendsPage.Tone.GOOD, evening.tone)
     }
 
     /** BD1 / BD2: the pattern is named instead of a count. */
