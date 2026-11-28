@@ -240,7 +240,7 @@ fun MainDashboardScreen(
     }
     // lock plan step 5: with "Sky (preview)" on, Today and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
     // until theirs land)
-    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.COACH) &&
+    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.COACH) &&
         viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && activeDetailMetric == null
     Box(
         modifier = Modifier
@@ -251,6 +251,7 @@ fun MainDashboardScreen(
         if (skyTab && android.os.Build.VERSION.SDK_INT >= 29) com.jcwear.coach.ui.sky.SkyTabs(
             tab = currentTab,
             days = days,
+            onSaveLabel = viewModel::saveLabel,
             coach = com.jcwear.coach.ui.sky.SkyCoachChat(chatMessages, coachPending, customCoachInput, { customCoachInput = it }, askCoach, handOffToClaude),
             check = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,
             syncFailed = syncPill.first.takeIf { syncPill.second },
@@ -356,6 +357,9 @@ fun MainDashboardScreen(
                         }
                     )
                 }
+
+                // the Sleep tab exists on the sky only; with the switch off (or API < 29) it shows the shipped Sleep Trends
+                currentTab == MainTab.SLEEP -> SleepTrendsView(days = days, onOpenNight = { sleepNightIdx = it; activeDetailMetric = "sleepTrends" }, onBack = { currentTab = MainTab.TODAY })
 
                 currentTab == MainTab.TRENDS -> {
                     TrendsTabView(

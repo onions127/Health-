@@ -239,8 +239,17 @@ private fun SleepLabelRow(
         }
         TextButton(onClick = { editing = true }) { Text("Edit") }
     }
-    if (!editing) return
+    if (editing) SleepTimesEditor(session, onSaveLabel) { editing = false }
+}
 
+/** The night's times editor (fell asleep, woke, awake in the night), shared by Sleep Detail and Sleep on the sky. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SleepTimesEditor(
+    session: SleepAndReadinessEngine.StitchedSleepSession,
+    onSaveLabel: (SleepLabel) -> Unit,
+    onClose: () -> Unit
+) {
     val onsetState = rememberTimePickerState(session.startTime.hour, session.startTime.minute, is24Hour = true)
     val wakeState = rememberTimePickerState(session.endTime.hour, session.endTime.minute, is24Hour = true)
     var error by remember { mutableStateOf<String?>(null) }
@@ -258,10 +267,10 @@ private fun SleepLabelRow(
     val awake = mergeAwake(awakeTimes.map { (a, b) -> anchorAwake(onset, a, b) })
     fun save() {
         onSaveLabel(labelFor(session, LabelKind.EDITED, onset, wake, awake = awake))
-        editing = false
+        onClose()
     }
     AlertDialog(
-        onDismissRequest = { editing = false },
+        onDismissRequest = onClose,
         shape = HealthShapes.Panel,
         title = { Text(if (adding) "Awake time" else confirm ?: "Edit sleep times") },
         text = {
@@ -312,7 +321,7 @@ private fun SleepLabelRow(
                 when {
                     adding -> adding = false
                     confirm != null -> confirm = null
-                    else -> editing = false
+                    else -> onClose()
                 }
             }) { Text(if (adding) "Back" else "Cancel") }
         }

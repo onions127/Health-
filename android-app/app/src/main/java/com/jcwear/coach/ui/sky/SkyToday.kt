@@ -266,7 +266,8 @@ private fun Explain(notes: List<String>, look: SkyGlassLook, modifier: Modifier,
 @Composable
 internal fun GlassNav(active: MainTab, look: SkyGlassLook, onSelect: (MainTab) -> Unit, navH: Dp, gestureH: Dp, modifier: Modifier) {
     val glass = LocalSkyGlass.current
-    val tabs = listOf(MainTab.TODAY to "Today", MainTab.TRENDS to "Trends", MainTab.COACH to "Coach", MainTab.SETTINGS to "Settings")
+    // the boards' four tabs (Today, Sleep, Trends, Coach); Settings stays a tab until its gear on Today lands (SE1)
+    val tabs = listOf(MainTab.TODAY to "Today", MainTab.SLEEP to "Sleep", MainTab.TRENDS to "Trends", MainTab.COACH to "Coach", MainTab.SETTINGS to "Settings")
     Row(modifier.fillMaxWidth().height(navH).skyGlass(glass, look, GlassKind.NAV, radius = 0.dp)
         .drawBehind { drawLine(if (look.night) SkyColors.NavEdgeNight else SkyColors.NavEdgeDay, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
         tabs.forEach { (tab, label) ->

@@ -39,7 +39,7 @@ class SkyCoachChat(
 )
 
 /**
- * The tabs drawn on the sky behind "Sky (preview)" (lock plan step 5): Today and Coach for now. One [SkyHost] for all of them, so
+ * The tabs drawn on the sky behind "Sky (preview)" (lock plan step 5): Today, Sleep and Coach for now. One [SkyHost] for all of them, so
  * switching tabs keeps the renderer, its bake and the measured glass (a new renderer costs 0.8 s of init, then a decode or a
  * 6 s live converge, RP1); each tab keeps its own scroll. One glass for every tab at an hour (CO3: "one strength for every
  * screen at that hour"), measured with good/bad counted, as Today shows them.
@@ -47,11 +47,12 @@ class SkyCoachChat(
 @RequiresApi(29)
 @Composable
 fun SkyTabs(
-    tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat,
+    tab: MainTab, days: List<DayMetrics>, check: MorningCheck?, syncFailed: String?, coach: SkyCoachChat, onSaveLabel: (com.jcwear.coach.domain.SleepLabel) -> Unit,
     onSelectTab: (MainTab) -> Unit, onStartCheck: () -> Unit, onRetrySync: () -> Unit, onWhy: () -> Unit, onOpenMetric: (String) -> Unit,
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
+    val sleepScroll = rememberScrollState()
     // the clock's hour, for the pages' words (the sky follows the clock in SkyHost); re-read on each minute
     val ctx = LocalContext.current
     val hour by produceState(LocalTime.now().let { it.hour + it.minute / 60.0 }) {
@@ -60,7 +61,7 @@ fun SkyTabs(
     // the whole body's sky (BL1)
     val body = remember(days) { TodayModels.bodyInputs(days) }
     val density = LocalDensity.current
-    SkyHost(body, if (tab == MainTab.COACH) coachScroll else todayScroll) { pageH ->
+    SkyHost(body, when (tab) { MainTab.COACH -> coachScroll; MainTab.SLEEP -> sleepScroll; else -> todayScroll }) { pageH ->
         val look = LocalSkyGlass.current?.look ?: SkyGlassLook.DEFAULT
         val statusH = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
         val gestureH = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
@@ -68,6 +69,7 @@ fun SkyTabs(
         val frame = SkyFrame(pageH, statusH, navH, statusH + 72.dp, gestureH)   // the board's header ends at y 108 under a 36 dp status bar
         when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
+            MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
             else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric)
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))

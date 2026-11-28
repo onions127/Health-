@@ -65,6 +65,8 @@ object SkyShapes {
  */
 object SkyType {
     val Hero = TextStyle(fontSize = 89.sp, fontWeight = FontWeight.Light, lineHeight = 89.sp, letterSpacing = (-0.035).em)
+    /** Sleep's hero (S1): a duration is wider than a score, so 72 sp keeps "7h 20m" left of the moon at night. */
+    val HeroNight = TextStyle(fontSize = 72.sp, fontWeight = FontWeight.Light, lineHeight = 72.sp, letterSpacing = (-0.035).em)
     val HeroWord = TextStyle(fontSize = 23.sp, lineHeight = 29.sp)
     /** A measurement in a card (58 bpm): light, like the hero. */
     val Measure = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Light, lineHeight = 33.sp)
@@ -82,7 +84,7 @@ object SkyType {
     /** Tile labels, legends, footnotes: the floor. */
     val Label = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     const val MIN_SP = 12f
-    val all = listOf(Hero, HeroWord, Measure, Value, Read, Title, Body, BodyStrong, Unit, Chip, Small, Label)
+    val all = listOf(Hero, HeroNight, HeroWord, Measure, Value, Read, Title, Body, BodyStrong, Unit, Chip, Small, Label)
 }
 
 /** Ink for one surface: primary and secondary text. */

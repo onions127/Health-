@@ -1822,3 +1822,22 @@ STOP.
 STOP.
 
 **Approved (2026-11-28):** CH1 as built.
+
+## SL1 · Sleep on the sky (2026-11-28, lock plan §4 step 5, third screen)
+
+**Built** (app, behind "Sky (preview)"; API 29+; boards s2 A, s3, s4 B, SC1): the approved page is S2's night + S4's trends with **S3's bars for bedtime and wake** (the S4 pick; `sc1.html` drew the two-line variant A, not the pick).
+- **A Sleep tab** on the sky's glass tab bar (`MainTab.SLEEP`), on the same sky host as Today and Coach. The bar shows the boards' four tabs plus Settings (five) until Settings' gear on Today lands (SE1). With the switch off the Sleep tab never shows (the old screens keep their four tabs).
+- **`ui/sky/SkySleep.kt`**: pinned header (the night's title, date and times; earlier / later as 48 dp circles in the sky ink at 12% with a 28% ring, dimmed at the ends); the hero = the night's duration (72 sp light, "h" and "m" at half size), its word from the score (Restful / Good / Light / Short night) and "Score N · X min more than usual", fading over 90 px (SC1), left of x 262 while the moon is up; from the lip: **Stages** (one row per stage, a 1 px line and the hour at each full hour, S2), **Time in each stage** against your normal ("Within normal" inside 10 min), **Times right?** with Edit and Looks right (confirmed / edited nights say so and keep Edit; Edit opens the shipped times editor); then **Last 30 nights**: the sleep line with your normal as a band, bedtime and wake bars (late nights hollow, counted in the header), the score bars, stages by week. Tap a night in any chart to open it; the night shown is the bright mark in every chart and its week the bright row. Charts are hidden from TalkBack; each card reads one line.
+- **`domain/SleepPage.kt`**: every word and value of the page, from the app's nights (days with a main sleep). "Usual" for the hero is the app's normal (30 days before); the stage normals are the 30 nights before with stages.
+- **Scales from the nights** (S4: "the range the nights use"): this phone's nights run 3h 50m – 11h and wake as late as 12:40, so the fixed 5h30 → 8h30 and 22:00 → 09:00 clipped them. The sleep scale is the nights' range to the half hour (at least 3 h; S4's own data still gives 5h30 → 8h30), labelled every other hour beyond 4 h; the bars' clock widens past 22:00 / 09:00 to the whole hour.
+- The shipped times editor is now its own composable (`SleepTimesEditor`), used by Sleep Detail and the sky page.
+
+**Measured on the S21** (same glass as Today and Coach at each hour, floor 3.0): 17:13 day 22%; 19:45 day 33%, card text 3.51, sky text 3.36; 23:10 night 22%, card text 9.08, sky text 4.38. Chart marks are the glass ink at S3's strengths (selected 1, others .55, stages .95/.66/.46). Unit tests: 175, all pass (new `SleepPageTest`: words, the night shown and older nights, stages against the normal, trends and late nights, the scales).
+
+**Seen:** last night (confirmed, 00:37 – 09:22) has no band stages, so its Stages card says so; older nights draw them. 25 of the last 30 nights started after midnight (hollow). Right after a scroll a card can show the previous glass frame for one frame (SP1's allowed lag). At night on the S21's shorter frame the earlier-night button's ring touches the moon's top (as Log weight on Today, TD1).
+
+**Not yet:** swipe between nights; a list view of the 30 nights for TalkBack (each card reads its one line); API 26–28. Shots: `out/sl1-*.png` (local).
+
+STOP.
+
+**Approved (2026-11-28):** SL1 as built.
