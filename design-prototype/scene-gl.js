@@ -1559,5 +1559,5 @@ void main(){
       },
     };
   }
-  G.SceneGL = { mount, PAL, PRESETS, LAND, dryAt, SPECIES, doyOf, phen, weather, palAt, sunAt, HOURS, regimeOf, KEYFRAMES, bracketHours, cached, SKY_CACHE, _noise: makeNoise, _png: encodePNG, _src: { VERT, GEN, FRAG, BRIGHT, BLUR, COMPOSE, ENCODE, DECODE, RAYS, FINAL } };   // _src: compile-time harness (tools/visual-loop/compileT.js)
+  G.SceneGL = { mount, PAL, PRESETS, LAND, dryAt, SPECIES, doyOf, phen, weather, palAt, sunAt, HOURS, regimeOf, KEYFRAMES, bracketHours, cached, SKY_CACHE, _noise: makeNoise, _png: encodePNG, _src: { VERT, GEN, FRAG, BRIGHT, BLUR, COMPOSE, ENCODE, DECODE, XF, RAYS, FINAL } };   // _src: compile-time harness (tools/visual-loop/compileT.js)
 })();

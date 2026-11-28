@@ -84,7 +84,13 @@ fun SkyPreviewScreen(readiness: Int?, onBack: () -> Unit) {
 @Composable
 private fun SkyPage(readiness: Int?, onBack: () -> Unit, frameH: Int, pageH: androidx.compose.ui.unit.Dp) {
     val ctx = LocalContext.current
-    val renderer = remember { SkyRenderer(ctx.applicationContext, 824, frameH, 2f) }
+    // reduced motion (the system's "remove animations"): no live layer, no tilt, transitions a plain 1.2 s fade (the prototype's)
+    // (debug builds: `adb shell setprop debug.sky.reduce 1` tries it without changing the phone's setting)
+    val reduce = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
+        ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.reduce")).inputStream.bufferedReader().readText().trim() == "1" } catch (_: Exception) { false }) }
+    val renderer = remember { SkyRenderer(ctx.applicationContext, 824, frameH, 2f).also { it.live = !reduce; it.reduceMotion = reduce } }
+    val tiltSensor = remember { if (reduce) null else TiltSensor(ctx.applicationContext, renderer.tilt) }
     val glass = remember { GlassImage(renderer.glassReader!!) }
     val scroll = rememberScrollState()
     val root = remember { Box1() }
@@ -96,17 +102,23 @@ private fun SkyPage(readiness: Int?, onBack: () -> Unit, frameH: Int, pageH: and
         SkyBakes.remember(ctx, readiness, renderer.W, renderer.H)
         SkyBakeWorker.bakeNow(ctx.applicationContext, readiness); SkyBakeWorker.scheduleNightly(ctx.applicationContext)
         while (true) {
-            val now = LocalTime.now(); val date = LocalDate.now(); val hour = now.hour + now.minute / 60.0
-            renderer.set(SceneParams.Input(SkyState.weather(readiness?.toDouble()), hour, date.toEpochDay().toInt(), date.dayOfYear - 1 + hour / 24))
+            val now = LocalTime.now(); val date = LocalDate.now()
+            // debug builds: `adb shell setprop debug.sky.hour 21` shows that hour from the next minute (the X1 fade, on the phone)
+            val dbgHour = if ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) null else
+                try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.hour")).inputStream.bufferedReader().readText().trim().toDoubleOrNull() } catch (_: Exception) { null }
+            val hour = dbgHour ?: (now.hour + now.minute / 60.0)
+            renderer.set(SceneParams.Input(SkyState.weather(readiness?.toDouble()), hour, date.toEpochDay().toInt(), date.dayOfYear - 1 + hour / 24), fade = true)
             delay(60_000L - (System.currentTimeMillis() % 60_000L))
         }
     }
     LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { renderer.setScroll(it * 412f / root.size.width.coerceAtLeast(1)) } }
     val life = LocalLifecycleOwner.current
     DisposableEffect(life) {
-        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) renderer.pause() else if (e == Lifecycle.Event.ON_START) renderer.resume() }
+        val o = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) { renderer.pause(); tiltSensor?.stop() } else if (e == Lifecycle.Event.ON_START) { renderer.resume(); tiltSensor?.start() }
+        }
         life.lifecycle.addObserver(o)
-        onDispose { life.lifecycle.removeObserver(o); renderer.stop() }
+        onDispose { life.lifecycle.removeObserver(o); tiltSensor?.stop(); renderer.stop() }
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { root.size = it.size }) {
@@ -127,7 +139,7 @@ private fun SkyPage(readiness: Int?, onBack: () -> Unit, frameH: Int, pageH: and
             }
             GlassCard(glass, scroll, root, readiness?.let { "Readiness $it" } ?: "No readiness yet", word)
             GlassCard(glass, scroll, root, "The live sky", "Drawn on this phone from the design prototype's shaders, and baked for the day while it charges.")
-            GlassCard(glass, scroll, root, "Still to come", "Your sleep, HRV and activity in the sky; tilt; transitions.")
+            GlassCard(glass, scroll, root, "Still to come", "Your sleep, HRV and activity in the sky.")
             Spacer(Modifier.height(400.dp))
         }
         TextButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(8.dp)) { Text("‹ Back", color = HealthColors.GlassInk, fontSize = 16.sp) }

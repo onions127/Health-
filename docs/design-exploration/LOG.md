@@ -1693,3 +1693,25 @@ STOP.
 **Next in step 3:** tilt, transitions (the X1 fade between the old and new sky), reduced motion.
 
 STOP.
+
+## RP4 · Tilt, transitions and reduced motion (2026-11-28, lock plan §4 step 3, last part)
+
+**Changed** (app; the prototype only exports its XF shader now, for `assets/sky/XF.glsl`):
+- **Tilt** (`Tilt.kt`, `TiltSensor.kt`): the prototype's parallax (M2: AMP `[1, 3, 5, 7]` CSS px, y at .6), 12° to full tilt, re-centred over ~3 s, a critically damped spring (ω 9). The angles come from the game rotation vector, taken about the phone's own axes relative to a base orientation (Euler angles flip near upright, where a phone is read); a turn over 45° re-bases. Events on their own thread. The spring steps on full frames only (the live layer's 30 fps), so a scroll band never sits at another tilt than the rows around it.
+- **Transitions** (X1, `set(…, fade = true)`): the picture on screen is kept; it holds until the new sky is complete (live: converged; baked: decoded), then fades out over 1.8 s, eased, at the display's rate; the glass follows the fade. The page sets the hour each minute with the fade (as the prototype).
+- **Reduced motion** (the system's "remove animations"): no live layer (wind, birds, stars, drift), no tilt, the fade 1.2 s.
+- Debug builds: `debug.sky.hour` (show that hour from the next minute), `debug.sky.reduce 1` (reduced motion without changing the phone's setting).
+
+**Measured on the S21:**
+- **Fade, baked** (13:00 → 19:30): held 814 ms (reading and uploading the two keyframes), faded 1.80 s over 111 frames (~60 fps). The shots catch one blended frame; the clouds keep their places.
+- **Fade, live** (bakes moved aside): held 9.8 s while 19:30 converged (no half-converged frames shown, as X1 meant), faded 1.81 s over 100 frames.
+- **Reduced motion:** faded 1.22 s over 70 frames; the whole visit drew 71 frames (nothing moves between minutes).
+- **Scrolling with the tilt sensor on** (live, 13:00, the phone flat on the desk): 7.8%, 7.1%, 7.0% janky, p90 26–30 ms (RP2: 6.5–7%).
+- **A full day baked with 24/4 bands, screen on at the home screen** (debug override): 9.8–10.6 s per keyframe, 0.85–1.24 MB.
+- Unit tests: all pass (new: the tilt's re-centring and spring).
+
+**Tilt by hand** (the user, 2026-11-28): approved. The spring reached full tilt on both axes (x 1.00, y 1.00) over ~80 s with the page open.
+
+**Step 3 (the renderer port) is done.** Next: step 4, the design system (DESIGN.md rewrite, tokens, glass components).
+
+STOP.

@@ -66,12 +66,19 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
 
     fun start(out: Surface) { shown(true); h.post { try { init(out); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
     fun stop() { shown(false); running = false; poke(); h.post { release() }; thread.quitSafely(); loader.shutdownNow() }
-    fun pause() { shown(false); paused = true; Log.i(TAG, "frames: ${frames[0]} full, ${frames[1]} band") }
+    fun pause() { shown(false); paused = true; Log.i(TAG, "frames: ${frames[0]} full, ${frames[1]} band; tilt reached x %.2f y %.2f".format(tiltMax[0], tiltMax[1])) }
+    private val tiltMax = FloatArray(2)
     fun resume() { shown(true); paused = false; poke() }
     private var isShown = false
     private fun shown(v: Boolean) = synchronized(Companion) { if (!offscreen && v != isShown) { isShown = v; visiblePages += if (v) 1 else -1 } }
-    /** A new sky (or hour, season, seed): converges again. */
-    fun set(i: SceneParams.Input) { input = i; inputGen++; poke() }
+    /** A new sky (or hour, season, seed). [fade]: the X1 transition: the picture on screen holds until the new sky is complete
+     *  (live: converged; baked: decoded), then fades out over 1.8 s (1.2 s with reduced motion). */
+    fun set(i: SceneParams.Input, fade: Boolean = false) { input = i; inputFade = fade; inputGen++; poke() }
+    @Volatile private var inputFade = false
+    /** The tilt parallax: the page feeds the phone's angles ([Tilt.onAngles]); the renderer steps the spring on its full frames. */
+    val tilt = Tilt()
+    /** Reduced motion (the system's "remove animations"): the page sets it with [live] off; transitions become a 1.2 s fade. */
+    @Volatile var reduceMotion = false
     /** The page's scroll in CSS px (412 wide): SC1 lifts and blurs the land. */
     fun setScroll(css: Float) { if (css != scrollCss) { scrollCss = css; poke() } }
     private fun poke() = synchronized(wake) { wake.notifyAll() }
@@ -206,9 +213,9 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun u1i(p: Int, n: String, v: Int) = GLES30.glUniform1i(loc(p, n), v)
 
     // ---------------------------------------------------------------- the scene
-    private var pSky = 0; private var pLand = 0; private var pD = 0; private var pB = 0; private var pBl = 0; private var pF = 0; private var pC = 0; private var pR = 0; private var pG = 0
+    private var pSky = 0; private var pLand = 0; private var pD = 0; private var pB = 0; private var pBl = 0; private var pF = 0; private var pC = 0; private var pR = 0; private var pG = 0; private var pX = 0
     private lateinit var slices: List<Tgt>; private lateinit var acc: Tgt; private lateinit var a: Tgt; private lateinit var b: Tgt
-    private lateinit var c: Tgt; private lateinit var d: Tgt; private lateinit var r: Tgt; private lateinit var fin: Tgt
+    private lateinit var c: Tgt; private lateinit var d: Tgt; private lateinit var r: Tgt; private lateinit var fin: Tgt; private lateinit var old: Tgt
     private lateinit var g2: Tgt; private lateinit var g4: Tgt; private lateinit var g8: Tgt; private lateinit var g8b: Tgt
     private var margin = 0
     /** The near-cloud slice's drift room (72 CSS px): rendered and baked, slid into once shown (the prototype's DRIFT_ROOM). */
@@ -230,7 +237,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         val (s, l) = scenePrograms(); pSky = s; pLand = l
         pB = program(asset("BRIGHT.glsl"), "BRIGHT"); pBl = program(asset("BLUR.glsl"), "BLUR"); pF = program(asset("FINAL.glsl"), "FINAL")
         pC = program(asset("COMPOSE.glsl"), "COMPOSE"); pR = program(asset("RAYS.glsl"), "RAYS"); pG = program(GLASS, "GLASS")
-        pD = program(asset("DECODE.glsl"), "DECODE")
+        pD = program(asset("DECODE.glsl"), "DECODE"); pX = program(asset("XF.glsl"), "XF")
         // the scene's samplers: noise 0-2, trees 15 (as the prototype)
         listOf(pSky, pLand).forEach { p -> GLES30.glUseProgram(p); u1i(p, "uShape", 0); u1i(p, "uDetail", 1); u1i(p, "uWeather", 2); u1i(p, "uTreeTex", 15) }
         margin = Math.ceil(28.0 * dpr).toInt()
@@ -238,7 +245,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         slices = (0..3).map { target(sw + if (it == 1) E else 0, sh, if (it >= 2) "mat" else "pad", mips = it != 1) }
         acc = target(W, H); val q = { n: Int -> intArrayOf(maxOf(1, (W + n - 1) / n), maxOf(1, (H + n - 1) / n)) }
         a = target(q(4)[0], q(4)[1]); b = target(q(4)[0], q(4)[1]); c = target(q(16)[0], q(16)[1]); d = target(q(16)[0], q(16)[1]); r = target(q(4)[0], q(4)[1])
-        fin = target(W, H, null, "u8")
+        fin = target(W, H, null, "u8"); old = target(W, H, null, "u8")
         g2 = target(W / 2, H / 2, null, "u8"); g4 = target(W / 4, H / 4, null, "u8"); g8 = target(GW, GH, null, "u8"); g8b = target(GW, GH, null, "u8")
         Log.i(TAG, "init ${"%.0f".format(ms(tAll))} ms (half-float targets $halfFloat)")
     }
@@ -323,7 +330,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         if (band) { GLES30.glEnable(GLES30.GL_SCISSOR_TEST); val y0 = (H * (1f - BAND_BOT)).toInt(); GLES30.glScissor(0, y0, W, Math.ceil(H * (1.0 - BAND_TOP)).toInt() - y0) }
         apply(pC, o.compose)
         val drift = driftPx()
-        slices.forEachIndexed { i, x -> GLES30.glActiveTexture(GLES30.GL_TEXTURE7 + i); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, x.t); u1i(pC, "uS$i", 7 + i); u2(pC, "uO$i", if (i == 1) drift else 0f, 0f) }
+        slices.forEachIndexed { i, x -> GLES30.glActiveTexture(GLES30.GL_TEXTURE7 + i); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, x.t); u1i(pC, "uS$i", 7 + i); u2(pC, "uO$i", tiltX * Tilt.AMP[i] * dpr + if (i == 1) drift else 0f, tiltY * Tilt.AMP[i] * .6f * dpr) }
         listOf(2, 3).forEachIndexed { j, i -> GLES30.glActiveTexture(GLES30.GL_TEXTURE11 + j); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slices[i].m); u1i(pC, "uM$i", 11 + j) }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, acc.f); GLES30.glViewport(0, 0, W, H)
         u2(pC, "uRes", W.toFloat(), H.toFloat()); u2(pC, "uMargin", margin.toFloat(), margin.toFloat())
@@ -380,12 +387,35 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
     }
 
+    // ---------------------------------------------------------------- transitions (X1)
+    private class Trn(val dur: Double) { var t0 = 0L; var made = 0L; var n = 0 }
+    private var trn: Trn? = null
+    /** The picture on screen, kept to fade from. */
+    private fun snapshot() {
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fin.f); GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, old.f)
+        GLES30.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST)
+        trn = Trn(if (reduceMotion) 1200.0 else 1800.0).also { it.made = now() }
+    }
+    /** The old picture over the new: all of it until the new sky is complete, then fading out (eased). */
+    private fun xfade(tr: Trn) {
+        val t = if (tr.t0 == 0L) 0.0 else minOf(1.0, ms(tr.t0) / tr.dur); val p = (t * t * (3 - 2 * t)).toFloat()
+        pass(pX, fin, old) { u2(pX, "uDst", W.toFloat(), H.toFloat()); u1(pX, "uP", p); u1(pX, "uStyle", 1f)
+            GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ZERO, GLES30.GL_ONE) }
+        GLES30.glDisable(GLES30.GL_BLEND); tr.n++
+        if (t >= 1) { trn = null; Log.i(TAG, "fade: held %.0f ms, faded %.0f ms over %d frames".format((tr.t0 - tr.made) / 1e6, ms(tr.t0), tr.n)) }
+    }
+
     // ---------------------------------------------------------------- the loop
     private var fence = 0L
+    private var tiltX = 0f; private var tiltY = 0f; private var tiltT = 0L
     private fun frame(scroll: Float, withGlass: Boolean, band: Boolean = false) {
         // one frame in flight: the UI's own GPU work never queues behind several of ours (SP1)
         if (fence != 0L) { GLES30.glClientWaitSync(fence, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 100_000_000L); GLES30.glDeleteSync(fence); fence = 0L }
-        compose(scroll, band); post(); present(withGlass)
+        // the tilt moves on full frames only: a scroll band drawn at another tilt than the rows around it would show a seam
+        if (!band) { val t = now(); tilt.step(if (tiltT == 0L) 0.0 else (t - tiltT) / 1e9); tiltT = t; tiltX = tilt.x.toFloat(); tiltY = tilt.y.toFloat()
+            tiltMax[0] = maxOf(tiltMax[0], Math.abs(tiltX)); tiltMax[1] = maxOf(tiltMax[1], Math.abs(tiltY)) }
+        compose(scroll, band); post(); val tr = trn; if (tr != null) xfade(tr)
+        present(withGlass || tr != null)
         fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0); GLES30.glFlush()
         frames[if (band) 1 else 0]++
     }
@@ -414,16 +444,17 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             if (g != gen) {   // a new sky or hour: baked when the two keyframes around the hour are, else live
                 val i = input
                 if (i == null) { idle(); continue }
-                gen = g
+                gen = g; val fade = inputFade && converged
                 val next = SceneParams.build(i.copy(dpr = dpr.toDouble(), w = W, h = H, live = live, scroll = 0.0))
                 val dir = SkyBakes.dir(ctx, SkyBakes.key(ctx, i.sky, i.seed, W, H)); val (a, b, w) = SceneParams.bracket(i.hour)
                 if (halfFloat && SkyBakes.has(dir, a) && SkyBakes.has(dir, b)) {
+                    if (fade) snapshot()
                     prm = next; want = Want(dir, a, b, w.toFloat()); playingBaked = true; liveIn = null
                 } else {
                     want = null
                     // the same sky within ten minutes of the hour converged: keep it (a live re-render is ~8 s of full GPU)
                     val keep = !playingBaked && liveIn?.let { it.sky == i.sky && it.seed == i.seed && Math.abs(it.hour - i.hour) < 1.0 / 6 } == true
-                    if (!keep) { prm = next; k = 0; converged = false; sceneT = 40f; driftT0 = 0L; liveIn = i; playingBaked = false; Log.i(TAG, "live: no bake for ${i.hour} (${dir.name})") }
+                    if (!keep) { if (fade) snapshot(); prm = next; k = 0; converged = false; sceneT = 40f; driftT0 = 0L; liveIn = i; playingBaked = false; Log.i(TAG, "live: no bake for ${i.hour} (${dir.name})") }
                 }
             }
             // SC1's lift, blur and fade are complete at 200 CSS px: past it a scroll changes nothing the renderer draws (RP2)
@@ -435,10 +466,11 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             } else if (k < 24) {
                 accumulate()
                 frame(sc, withGlass = true); lastScroll = sc; last = now()
-                if (k == 24) { converged = true; driftT0 = now(); Log.i(TAG, "converged") }
+                if (k == 24) { converged = true; driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }; Log.i(TAG, "converged") }
                 continue
             }
-            val due = live && ms(last) >= 1000.0 / 30
+            val fading = trn?.let { it.t0 != 0L } == true                    // a fade runs at the display's rate
+            val due = (live && ms(last) >= 1000.0 / 30) || fading
             if (!moved && !due) { if (live) Thread.sleep(2) else idle(); continue }
             // at rest the cards sit on the flat page (T8): their backdrop only changes while the page scrolls. A scroll between the
             // live layer's full frames re-composites the scroll band only (RP2); `last` times the full frames
@@ -488,7 +520,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         decode(resident.getValue(rk(wb.dir, wb.a)), resident.getValue(rk(wb.dir, wb.b)), wb.w)
         want = null; k = 24
         if (!converged) Log.i(TAG, "baked: showing ${wb.a}-${wb.b} at ${"%.3f".format(wb.w)} (${wb.dir.name})")
-        converged = true; if (driftT0 == 0L) driftT0 = now()
+        converged = true; if (driftT0 == 0L) driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }
         return true
     }
     private fun upload(im: SkyBakes.Image): Int {
