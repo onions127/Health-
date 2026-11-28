@@ -238,9 +238,9 @@ fun MainDashboardScreen(
         Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
         launchClaudeProAppOrWeb(context)
     }
-    // lock plan step 5: with "Sky (preview)" on, Today and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
+    // lock plan step 5: with "Sky (preview)" on, Today, Sleep, Trends and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
     // until theirs land)
-    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.COACH) &&
+    val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH) &&
         viewingHistoryDayIndex == null && checkStep == CheckFlowStep.NONE && activeDetailMetric == null
     Box(
         modifier = Modifier
@@ -265,7 +265,8 @@ fun MainDashboardScreen(
                 }
             },
             onWhy = { activeSheet = ActiveSheet.VERDICT },
-            onOpenMetric = { metricId -> selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId }
+            onOpenMetric = { metricId -> selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId },
+            onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR }
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()

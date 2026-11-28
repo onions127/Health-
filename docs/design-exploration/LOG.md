@@ -1841,3 +1841,17 @@ STOP.
 STOP.
 
 **Approved (2026-11-28):** SL1 as built.
+
+## TS1 · Trends on the sky (2026-11-28, lock plan §4 step 5, fourth screen)
+
+**Built** (app, behind "Sky (preview)"; API 29+; boards tr1 A, tr2, BD1, BD2): the Trends tab now draws on the same sky host as Today, Sleep and Coach (no renderer restart, its own scroll, the shared glass).
+- **`domain/TrendsPage.kt`**: every word and value of the page from the app's data. Eight rows in the board's order (HRV, resting HR, sleep, readiness, steps, strain, blood oxygen, skin temp), each against your normal as shown (`MetricInsights.status`, BD7); good / bad per direction as TR2 (`SENSE`: strain neither; blood oxygen above and skin temp below are neither); steps against the usual pace for the hour with the one threshold (1.15 / 0.85, BD4), "so far" before 21:00, "Above / Below your usual" after, today's point in the line projected to the full day; HRV is the score's (the morning check when done), as Today's tile. **The hero** counts the rows within your normal ("5 of 8"), then "… better than usual", "… needs a look", past three "N numbers need a look today"; on a haze or likely-illness day it names the pattern instead (BodySky's thresholds, its whole-number usual: BD1, BD2); only strain outside says "Strain is higher than usual".
+- **First week (FW1):** a row without a normal is not counted and says "Your normal after 7 days · N so far"; before any row has one the hero is "Day N · Learning your normal · Each number gets its normal after 7 days". A row with no value today shows "—" and is not counted ("of 7").
+- **`ui/sky/SkyTrends.kt`**: pinned header ("Trends", "Last 30 days · against your normal", Calendar as Today's button over the sky with the measured fill); the hero (72 sp light, "of 8" at half size; word and line fade over 90 px, SC1; left of x 262 while the moon is up); from the lip one glass list: 56 dp rows (taller when the words wrap on the S21's 360 dp frame), name, today's value, "· ↑ Above normal" in the glass's measured good / bad colour, the 30-day line (your normal as a band at ink 10%, line ink 85%, today's dot in the row's colour and a ring when it strays), chevron; a 3 dp bar at the left edge for good / bad (TR2); then **Weight** (TR1's "then weight": latest log, its date and the change; no normal, no colour; opens its page, or the log sheet without a log). Sleep opens the Sleep tab (its charts are not drawn twice); the others open their metric page (still Instrument); Calendar opens the shipped sheet. Each row reads one line to TalkBack ("HRV, 72 ms, above normal, good for you"); the lines are hidden from it.
+- Unit tests: 183, all pass (new `TrendsPageTest`: all within, good and bad words, neither, steps pace and projection, the illness and haze lines, HRV from the check, the first week, the spoken line).
+
+**Not checked on a device:** the phone was not connected (the user away), and no emulator could stand in (the PC's API 29 image has no system image; API 25 is under minSdk). So no device shots and no contrast measurement yet; the colours are the glass's measured good / bad pair (`GlassRule`, counted with good/bad since SG1), the same as Today's HRV tile.
+
+**Next:** device shots at 15:10, 19:45 and 23:10 when the phone is back; then the metric pages and Calendar.
+
+STOP.
