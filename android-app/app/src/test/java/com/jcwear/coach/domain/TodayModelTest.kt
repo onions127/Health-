@@ -53,7 +53,7 @@ class TodayModelTest {
         val check = MorningCheck(64.0, today.atTime(7, 10).toInstant(ZoneOffset.UTC).toEpochMilli(), MorningCheck.SOURCE_HRV)
         val done = TodayModels.today(days(40) { it.copy(morningCheck = check) }, 9.0, check, null, ZoneOffset.UTC)
         assertNull(done.lip)
-        assertEquals("Morning check 07:10 · HRV 64 ms", done.headerLine)
+        assertEquals("Check 07:10 · HRV 64 ms", done.headerLine)
         assertEquals(TodayModel.Tile("HRV", "64 ms", "above normal", tone = 1), done.hrv)   // normal 58 (55-61): above it, green
     }
 

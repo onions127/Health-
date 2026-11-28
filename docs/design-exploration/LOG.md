@@ -1953,3 +1953,20 @@ STOP.
 - At 23:10 the gear sits just under the moon, close but not covering it (as TD1's Log weight pill). Shots `tools/visual-loop/out/st1-gear.png` (local). Unit tests: 196, all pass.
 
 **Approved (2026-11-28):** ST1, with the gear top right.
+
+## MK1 · The morning check on the sky (2026-11-28, lock plan §4 step 5, seventh screen)
+
+**Built** (MC1 B, MC2 with E1, BD6; app, behind "Sky (preview)"):
+- **`domain/CheckSheet.kt`**: the words of every step. Intro ("Lie still for 60 seconds…", the last check before today, *Begin 60-second check* / *Not now*); measuring (*Keep still*, "N s left", *Stop* outlined); result (*Check done · 07:11*: HRV, resting HR against your normal as shown, readiness "86 → 96" with what the sky did: *The sky cleared with it* / *More cloud with it* / *The sky stays as it was*, by the D1 regime; "…" *Updating with this check* until the day is reloaded with it); *No clean reading* (readiness stays at N, from last night, or from your earlier check on a redo); *Measured, not saved* (the number kept, *Retry save* / *Later: retry on the next sync*); *Band not found*.
+- **`ui/sky/SkyCheck.kt`**: the glass sheet rising over Today and the tab bar (28 dp top corners, handle, rows ≥ 52 dp, 56 dp buttons: blue by day, the white pill at dusk and night); the minute as a 3 dp line; the band's live heart rate and its last minute as a line (TalkBack reads one line: "Heart rate 58 beats a minute, live"). Tapping above the sheet closes it, except while measuring (Stop or Back). Today's hero and sky change under it once the check is saved (X1 fade).
+- **`SyncCoordinator`**: a band that does not answer is now *Band not found* (`MorningCheckResult.NoBand`), not a bad reading; an unsaved check is written after the next sync (MC2's new behaviour; held in memory, lost if the app is killed).
+- **Today's header line** reopens the result once done (with *Redo*, MC2). **Added:** before the check it also opens the intro, so the check can start while a sync or illness card holds the lip (E1's card is the lip's last in order).
+- **Fit (360 dp):** the done line was "Morning check 07:11 · HRV 64 ms ›" and wrapped beside Log weight; it is now **"✓ Check 07:11 · HRV 64 ms ›"** ("~" marks an estimate from heart rate). **Changed:** *Band not found* says "…then try again." (the board's "starts on its own once the band answers" is not built).
+- Debug builds: `adb shell setprop debug.check fail|unsaved|noband|<HRV>` plays that outcome after 6 s (a number is saved), for a device without a band.
+- Unit tests: 203, all pass (new `CheckSheetTest`; `SyncCoordinatorTest`: no band, an unsaved check written on the next sync).
+
+**Checked on the S21-shaped emulator** (12 Nov history, clock 07:10; no band, so the outcomes came from `debug.check`): intro, measuring, saved (86 → 96, both fair: "The sky stays as it was"), no clean reading on a redo, measured not saved, Today after; at 05:20 (night glass, white buttons): reopened with Redo, intro, measuring, band not found. The saved shot was taken before the header fix. Live heart rate shows "—" (no band). Sheet `tools/visual-loop/out/mk1-sheet.png` (local).
+
+**Not seen:** the sky clearing on a regime change (this history's readiness is already fair), a real band's minute and trace; phone check.
+
+STOP.

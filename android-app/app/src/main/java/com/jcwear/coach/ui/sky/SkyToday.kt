@@ -82,6 +82,8 @@ internal fun BoxScope.SkyTodayPage(
     lookingBackFrom: java.time.LocalDate? = null, onBackToToday: () -> Unit = {},
     /** The gear (SE1): Settings is no longer a tab. */
     onOpenSettings: () -> Unit = {},
+    /** The header line once the check is done reopens its result (MC2). */
+    onOpenCheck: () -> Unit = {},
 ) {
     val m = remember(days, check, syncFailed, (hour * 4).toInt(), lookingBackFrom) { TodayModels.today(days, hour, check, syncFailed, lookingBackFrom = lookingBackFrom) }
     var explain by remember { mutableStateOf(false) }
@@ -122,7 +124,7 @@ internal fun BoxScope.SkyTodayPage(
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday) { logger?.open() }
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck) { logger?.open() }
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -132,13 +134,19 @@ internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp
 
 @RequiresApi(29)
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onLogWeight: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onLogWeight: () -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).semantics { heading() }) {
+        // the check's line opens it: its result once done (MC2), else its start, also when a sync or illness card holds the lip
+        val reopen = m.headerCheckDone && !past
+        val isCheck = m.headerCheckDone || m.headerLine.startsWith("Morning check")
+        val tap = !past && isCheck
+        Column(Modifier.weight(1f).heightIn(min = 48.dp)
+            .then(if (tap) Modifier.clickable(role = Role.Button, onClickLabel = "Open the morning check", onClick = onOpenCheck) else Modifier)
+            .semantics { heading() }, verticalArrangement = Arrangement.Center) {
             Text(m.date, style = SkyType.Title, color = look.skyInk.primary)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                if (m.headerLine.startsWith("Morning check")) { CheckMark(m.headerCheckDone, look.skyInk.primary); Spacer(Modifier.width(4.dp)) }
-                Text(m.headerLine, style = SkyType.Label, color = look.skyInk.primary)
+                if (isCheck) { CheckMark(m.headerCheckDone, look.skyInk.primary); Spacer(Modifier.width(4.dp)) }
+                Text(m.headerLine + if (reopen) "  ›" else "", style = SkyType.Label, color = look.skyInk.primary)
             }
         }
         // Log weight (WT1): the button over the sky takes the first fill that reaches 3.1:1 against the sky behind it; a past day: back (BD4)

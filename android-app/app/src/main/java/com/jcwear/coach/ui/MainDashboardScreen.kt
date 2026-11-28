@@ -105,6 +105,9 @@ fun MainDashboardScreen(
     var checkResult by remember { mutableStateOf<MorningCheckResult?>(null) }
     // A check saved a moment ago, shown until the reloaded series has it (so the start card doesn't flash back).
     var savedCheck by remember { mutableStateOf<Pair<LocalDate, MorningCheck>?>(null) }
+    // readiness when the check began (MC2's "79 → 90"); null when the result is reopened from Today's header line
+    var checkBefore by remember { mutableStateOf<Int?>(null) }
+    var checkReopened by remember { mutableStateOf(false) }
     fun onCheckResult(r: MorningCheckResult) {
         checkResult = r
         if (r is MorningCheckResult.Saved) savedCheck = localDateOf(r.check.measuredAtMs, ZoneId.systemDefault()) to r.check
@@ -167,7 +170,12 @@ fun MainDashboardScreen(
                     checkCountdown--
                 }
             }
-            onCheckResult(syncCoordinator.morningCheck()) // saved inside, even if this screen is left meanwhile
+            // debug builds without a band: `adb shell setprop debug.check fail|unsaved|noband|<HRV ms>` plays that outcome after 6 s (a number is saved)
+            val fake = if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.check")).inputStream.bufferedReader().readText().trim() } catch (_: Exception) { "" } else ""
+            if (fake.isNotEmpty()) { delay(6_000); val c = MorningCheck(fake.toDoubleOrNull() ?: 64.0, System.currentTimeMillis(), MorningCheck.SOURCE_HRV)
+                onCheckResult(when (fake) { "fail" -> MorningCheckResult.MeasureFailed; "noband" -> MorningCheckResult.NoBand; "unsaved" -> MorningCheckResult.SaveFailed(c)
+                    else -> syncCoordinator.retrySaveMorningCheck(MorningCheckResult.SaveFailed(c)) }) }
+            else onCheckResult(syncCoordinator.morningCheck()) // saved inside, even if this screen is left meanwhile
             ticker.cancel()
             if (checkStep == CheckFlowStep.MEASURING) checkStep = CheckFlowStep.RESULT
         }
@@ -312,7 +320,7 @@ fun MainDashboardScreen(
     // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
     val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
     val skyTab = skyPreview && android.os.Build.VERSION.SDK_INT >= 29 && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
-        checkStep == CheckFlowStep.NONE && (activeDetailMetric == null || skyMetric != null)
+        (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -349,7 +357,17 @@ fun MainDashboardScreen(
                 is SyncState.Failed -> if (st.reason == SyncFailureReason.BLUETOOTH_OFF) com.jcwear.coach.domain.SettingsPage.Band.BLUETOOTH_OFF else com.jcwear.coach.domain.SettingsPage.Band.NOT_FOUND
                 is SyncState.Connecting, is SyncState.Syncing -> com.jcwear.coach.domain.SettingsPage.Band.SYNCING
                 else -> com.jcwear.coach.domain.SettingsPage.Band.CONNECTED
-            }, settings.lastSyncAt, nowMs, onBack = { currentTab = MainTab.TODAY })
+            }, settings.lastSyncAt, nowMs, onBack = { currentTab = MainTab.TODAY }),
+            checkSheet = if (checkStep == CheckFlowStep.NONE) null else com.jcwear.coach.ui.sky.SkyCheckArgs(
+                checkStep, checkCountdown, liveFrames.mapNotNull { f -> f.hrBpm.takeIf { it > 0 } }, checkResult, checkBefore, checkReopened,
+                onBegin = { checkBefore = today.readiness; checkReopened = false; onRequestBlePermissions(); checkStep = CheckFlowStep.MEASURING },
+                onClose = { checkStep = CheckFlowStep.NONE },
+                onRetrySave = { failed -> scope.launch { onCheckResult(syncCoordinator.retrySaveMorningCheck(failed)) } },
+                onRedo = { checkReopened = false; checkStep = CheckFlowStep.INTRO }),
+            onOpenCheck = {
+                (today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second)?.let { c ->
+                    checkResult = MorningCheckResult.Saved(c); checkBefore = null; checkReopened = true; checkStep = CheckFlowStep.RESULT }
+            }
         ) else Column(
             modifier = Modifier
                 .fillMaxSize()

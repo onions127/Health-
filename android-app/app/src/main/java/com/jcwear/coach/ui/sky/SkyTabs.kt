@@ -57,6 +57,8 @@ fun SkyTabs(
     calendarOpen: Boolean = false, onCloseCalendar: () -> Unit = {}, onOpenDay: (Int) -> Unit = {}, pastIdx: Int? = null, onBackToToday: () -> Unit = {},
     /** Settings, from the gear on Today (SE1). */
     settings: SkySettingsArgs? = null,
+    /** The morning check's sheet over Today (MC1 B, MC2), and the header line that reopens its result. */
+    checkSheet: SkyCheckArgs? = null, onOpenCheck: () -> Unit = {},
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
@@ -87,9 +89,10 @@ fun SkyTabs(
             MainTab.SETTINGS -> settings?.let { SkySettingsPage(it, settingsScroll, frame, onRetrySync) }
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)
             else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onWhy, onOpenMetric,
-                onOpenSettings = { onSelectTab(MainTab.SETTINGS) })
+                onOpenSettings = { onSelectTab(MainTab.SETTINGS) }, onOpenCheck = onOpenCheck)
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
         if (calendarOpen) SkyCalendarSheet(days, look, navH, onOpenDay, onCloseCalendar)
+        if (checkSheet != null) SkyCheckSheet(checkSheet, days, look, gestureH)
     }
 }

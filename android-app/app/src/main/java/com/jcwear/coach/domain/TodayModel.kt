@@ -80,7 +80,8 @@ object TodayModels {
         val hrvShown = day.scoreHrvMs?.roundToInt()
         val header = when {
             past -> CalendarPage.lookingBack(date, lookingBackFrom!!) to false
-            check != null -> "Morning check ${java.time.Instant.ofEpochMilli(check.measuredAtMs).atZone(zone).format(HM)} · HRV ${check.rmssdMs.roundToInt()} ms${if (check.estimated) " · estimated" else ""}" to true
+            // MK1: "Check", not "Morning check", so the line fits one line beside Log weight on a 360 dp phone; "~" marks an estimate
+            check != null -> "Check ${java.time.Instant.ofEpochMilli(check.measuredAtMs).atZone(zone).format(HM)} · HRV ${if (check.estimated) "~" else ""}${check.rmssdMs.roundToInt()} ms" to true
             firstWeek -> "Day $bandDay with your band" to false
             else -> "Morning check not done" to false
         }
