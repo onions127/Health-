@@ -16,9 +16,18 @@ object SettingsPage {
     const val LOW_BATTERY = 20
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun hero(band: Band, battery: Int?, lastSyncMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Hero {
+    /** Background sync choices in minutes, 0 = off (the user, 2026-12-04: battery drain). */
+    val SYNC_CHOICES = listOf(0, 30, 60, 120, 240)
+    fun syncLabel(min: Int): String = when {
+        min <= 0 -> "Off"
+        min % 60 == 0 -> "Every ${min / 60} h"
+        else -> "Every $min min"
+    }
+
+    /** [syncMin]: the background sync interval, 0 = off (no "next sync"). */
+    fun hero(band: Band, battery: Int?, lastSyncMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), syncMin: Int = 30): Hero {
         val last = if (lastSyncMs > 0) Instant.ofEpochMilli(lastSyncMs).atZone(zone).format(HM) else null
-        val next = if (lastSyncMs > 0) Instant.ofEpochMilli(maxOf(lastSyncMs + 30 * 60_000L, nowMs)).atZone(zone).format(HM) else null
+        val next = if (lastSyncMs > 0 && syncMin > 0) Instant.ofEpochMilli(maxOf(lastSyncMs + syncMin * 60_000L, nowMs)).atZone(zone).format(HM) else null
         val n = battery?.toString() ?: "—"
         return when (band) {
             Band.BLUETOOTH_OFF -> Hero(n, "Bluetooth is off", "Turn it on to sync" + (last?.let { " · last $it" } ?: ""), "Turn on")
@@ -26,7 +35,7 @@ object SettingsPage {
             Band.SYNCING -> Hero(n, "Syncing…", "Battery" + (last?.let { " · last synced $it" } ?: ""), "Sync now")
             Band.CONNECTED -> if (battery != null && battery < LOW_BATTERY) Hero(n, "Charge your band", "Battery low" + (last?.let { " · synced $it" } ?: ""), "Sync now")
                 else Hero(n, if (last == null) "Not synced yet" else "Band connected",
-                    if (last == null) "Open the app near your band" else "Battery · synced $last · next sync $next", "Sync now")
+                    if (last == null) "Open the app near your band" else "Battery · synced $last" + (next?.let { " · next sync $it" } ?: ""), "Sync now")
         }
     }
 }

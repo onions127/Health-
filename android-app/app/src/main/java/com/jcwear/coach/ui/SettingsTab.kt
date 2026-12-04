@@ -392,6 +392,9 @@ data class SettingsUi(
     val skyPreviewOn: Boolean = false,
     val onToggleSkyPreview: (() -> Unit)? = null,
     val onOpenSky: () -> Unit = {},
+    /** Background sync interval in minutes, 0 = off, and the way to change it. */
+    val syncMin: Int = 30,
+    val onSetSyncMin: (Int) -> Unit = {},
 )
 
 @Composable

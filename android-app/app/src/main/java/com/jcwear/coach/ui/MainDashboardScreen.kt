@@ -138,6 +138,7 @@ fun MainDashboardScreen(
 
     var profileName by remember { mutableStateOf(settings.profileName) }
     var skyPreview by remember { mutableStateOf(settings.skyPreview) }
+    var syncMin by remember { mutableStateOf(settings.backgroundSyncMin) }
     var showSky by remember { mutableStateOf(false) }
 
     // System back (button or edge swipe) does what the on-screen back does, innermost screen first.
@@ -294,6 +295,8 @@ fun MainDashboardScreen(
                 skyPreviewOn = skyPreview,
                 onToggleSkyPreview = { skyPreview = !skyPreview; settings.skyPreview = skyPreview },
                 onOpenSky = { showSky = true },
+                syncMin = syncMin,
+                onSetSyncMin = { syncMin = it; settings.backgroundSyncMin = it; com.jcwear.coach.ble.SyncWorker.schedule(context, changed = true) },
                 onExportAll = {
                     if (exportStatus != EXPORTING) scope.launch {
                         exportStatus = EXPORTING

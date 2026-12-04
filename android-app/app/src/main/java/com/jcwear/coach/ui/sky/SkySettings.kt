@@ -77,10 +77,11 @@ internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, f
     val units = LocalUnitSystem.current
     val logger = LocalWeightLogger.current
     val (pageH, statusH, navH, headerH) = frame
-    val hero = SettingsPage.hero(a.band, s.batteryPct, a.lastSyncMs, a.nowMs)
+    val hero = SettingsPage.hero(a.band, s.batteryPct, a.lastSyncMs, a.nowMs, syncMin = s.syncMin)
     var edit by remember { mutableStateOf<String?>(null) }
     var confirmForget by remember { mutableStateOf(false) }
     var showSyncs by remember { mutableStateOf(false) }
+    var pickSync by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = navH + SkyShapes.Gap)) {
@@ -96,8 +97,11 @@ internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, f
             }
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
                 Group("Band", look) {
-                    Row_("Background sync", if (s.companionPaired) "Also when the app is closed" else "Pair as companion so it also syncs when the app is closed", look,
-                        onClick = if (s.companionPaired) null else s.onPairCompanion) { Text(if (s.companionPaired) "Every 30 min" else "Pair", style = if (s.companionPaired) SkyType.Body else SkyType.BodyStrong) }
+                    // the interval or off (the user, 2026-12-04: battery); pairing as companion first keeps it running when the app is closed
+                    Row_("Background sync", when { s.syncMin <= 0 -> "Syncs only when you open the app"; s.companionPaired -> "Also when the app is closed"
+                        else -> "Pair as companion so it also syncs when the app is closed" }, look,
+                        onClick = if (s.companionPaired || s.syncMin <= 0) ({ pickSync = true }) else s.onPairCompanion) {
+                        if (s.companionPaired || s.syncMin <= 0) Value(SettingsPage.syncLabel(s.syncMin), look) else Text("Pair", style = SkyType.BodyStrong) }
                     Row_("Recent syncs", s.recentSyncs.firstOrNull() ?: "No syncs yet", look, onClick = { showSyncs = !showSyncs }) { Chevron(look) }
                     if (showSyncs) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
                         (s.recentSyncs.ifEmpty { listOf("No syncs yet. Open the app near your band.") }).forEach { Text(it, style = SkyType.Label, color = look.ink.secondary) }
@@ -146,6 +150,19 @@ internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, f
         title = { Text("Forget this band?") }, text = { Text("It disconnects now. The next sync pairs with the first J2208 band it finds.") },
         confirmButton = { TextButton(onClick = { confirmForget = false; s.onForgetBand() }) { Text("Forget band") } },
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } })
+    if (pickSync) AlertDialog(onDismissRequest = { pickSync = false },
+        title = { Text("Background sync") },
+        text = { Column {
+            Text("Each sync connects to the band and reads its history. Less often saves phone battery; opening the app still syncs.", style = SkyType.Label)
+            SettingsPage.SYNC_CHOICES.forEach { m ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) { pickSync = false; s.onSetSyncMin(m) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(selected = m == s.syncMin, onClick = null)
+                    Spacer(Modifier.width(8.dp)); Text(SettingsPage.syncLabel(m))
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = { pickSync = false }) { Text("Cancel") } })
     edit?.let { which -> AlertDialog(onDismissRequest = { edit = null }, confirmButton = { TextButton(onClick = { edit = null }) { Text("Done") } },
         text = { if (which == "name") ProfileField("Name", s.profileName, KeyboardType.Text, { true }, s.onSaveName)
             else ProfileField(if (s.useMetricUnits) "Height (cm)" else "Height (in)", s.heightText, KeyboardType.Number, { parseHeightCm(it, s.useMetricUnits) != null }, s.onSaveHeight) }) }

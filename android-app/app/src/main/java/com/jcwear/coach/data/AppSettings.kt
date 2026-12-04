@@ -47,6 +47,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_LAST_SYNC_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC_AT, value).apply()
 
+    /** Background sync interval in minutes, 0 = off (opening the app and Sync now still sync); one of [SettingsPage.SYNC_CHOICES]. */
+    var backgroundSyncMin: Int
+        get() = prefs.getInt(KEY_BG_SYNC_MIN, 30)
+        set(value) = prefs.edit().putInt(KEY_BG_SYNC_MIN, value).apply()
+
     /** -1 = never read. */
     var lastBatteryPct: Int
         get() = prefs.getInt(KEY_LAST_BATTERY, -1)
@@ -135,6 +140,7 @@ class AppSettings(context: Context) {
         private const val KEY_BAND_ADDRESS = "band_address"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_LAST_BATTERY = "last_battery_pct"
+        private const val KEY_BG_SYNC_MIN = "background_sync_min"
         private const val KEY_LAST_BACKUP_AT = "last_backup_at"
         private const val KEY_LAST_BACKUP_ERROR = "last_backup_error"
         private const val KEY_CLOCK_DRIFT = "band_clock_drift_sec"
