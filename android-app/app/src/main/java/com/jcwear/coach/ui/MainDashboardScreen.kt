@@ -330,6 +330,7 @@ fun MainDashboardScreen(
         if (skyTab) com.jcwear.coach.ui.sky.SkyTabs(
             tab = currentTab,
             days = days,
+            battery = batteryPct,
             onSaveLabel = viewModel::saveLabel,
             coach = com.jcwear.coach.ui.sky.SkyCoachChat(chatMessages, coachPending, customCoachInput, { customCoachInput = it }, askCoach, handOffToClaude),
             check = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,

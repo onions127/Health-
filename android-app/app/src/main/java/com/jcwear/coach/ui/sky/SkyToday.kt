@@ -83,6 +83,8 @@ internal fun BoxScope.SkyTodayPage(
     onOpenSettings: () -> Unit = {},
     /** The header line once the check is done reopens its result (MC2). */
     onOpenCheck: () -> Unit = {},
+    /** The band's battery beside the cog (the user, 2026-12-04: the old design's icon and percent, on Today). */
+    battery: Int? = null,
 ) {
     val m = remember(days, check, syncFailed, (hour * 4).toInt(), lookingBackFrom) { TodayModels.today(days, hour, check, syncFailed, lookingBackFrom = lookingBackFrom) }
     var explain by remember { mutableStateOf(false) }
@@ -123,7 +125,7 @@ internal fun BoxScope.SkyTodayPage(
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck, onOpenSettings)
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck, onOpenSettings, battery)
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -132,7 +134,7 @@ internal fun BoxScope.SkyTodayPage(
 internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp.Infinity else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * fraction - start
 
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit, battery: Int?) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         // the check's line opens it: its result once done (MC2), else its start, also when a sync or illness card holds the lip
         val reopen = m.headerCheckDone && !past
@@ -148,7 +150,25 @@ private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: 
             }
         }
         // Settings' cog top right (TD2, the user); a past day: back (BD4)
-        if (past) SkyButton("Back to today", onBackToToday) else GearButton(look, onOpenSettings)
+        if (past) SkyButton("Back to today", onBackToToday) else { BandBattery(battery, look); GearButton(look, onOpenSettings) }
+    }
+}
+
+/** The band's battery in the sky ink (the old BatteryBadge's icon and percent): the outline, a fill to the level, the number; "—" unknown. */
+@Composable
+private fun BandBattery(pct: Int?, look: SkyGlassLook) {
+    val ink = look.skyInk.primary
+    val low = pct != null && pct < com.jcwear.coach.domain.SettingsPage.LOW_BATTERY
+    Row(Modifier.semantics(mergeDescendants = true) {
+        contentDescription = pct?.let { "Band battery $it percent" + if (low) ", charge your band" else "" } ?: "Band battery unknown"
+    }, verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 22.dp, height = 12.dp)) {
+            val s = 1.5.dp.toPx(); val nub = 2.dp.toPx(); val w = size.width - nub - 1.dp.toPx()
+            drawRoundRect(ink, topLeft = Offset(s / 2, s / 2), size = Size(w - s, size.height - s), cornerRadius = CornerRadius(2.5.dp.toPx()), style = Stroke(s))
+            drawRoundRect(ink, topLeft = Offset(size.width - nub, size.height * .32f), size = Size(nub, size.height * .36f), cornerRadius = CornerRadius(1.dp.toPx()))
+            if (pct != null) drawRect(ink, topLeft = Offset(s * 2, s * 2), size = Size((w - s * 4) * pct.coerceIn(0, 100) / 100f, size.height - s * 4))
+        }
+        Text(pct?.let { "$it%" } ?: "—", style = SkyType.Label.copy(fontWeight = FontWeight.Medium), color = ink, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
