@@ -2081,3 +2081,10 @@ S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 
 - **Changed:** a live sky is also sampled for the glass on its 2nd frame (colours already right; later frames only sharpen), then again when converged. Not during a fade (X1) or a scroll.
 - **Measured (S21, 3 cold starts at 00:08):** glass decided ~0.8–0.9 s after setup, was ~6.1 s. Early and converged decisions agree (NIGHT, glass 0.22, card text 9.1:1); sky text 5.4:1 early, 3.3:1 converged (both over 3.0).
 - Not changed: the night bake still needs the charger and an idle phone, so a new day opened before it runs renders live (converged ~5.8 s).
+
+## PF5 · Startup profile (2026-12-10, performance)
+
+- `app/src/main/baseline-prof.txt` (17 348 rules, 1.7 MB): the ART profile recorded on the S21 from an unshrunk release-type build over 3 cold starts, tab switches and scrolls (`cmd package dump-profiles --dump-classes-and-methods` after a `speed-profile` merge; debuggable builds record nothing). R8 rewrites it for the shrunk build.
+- The profile installer Compose brings (1.3.1) answers 3 (ART version unsupported) on Android 16, so nothing was installed: `androidx.profileinstaller:profileinstaller:1.4.1` declared (approved 2026-12-10); it answers 1 (installed).
+- **Measured (S21, install → profile broadcast → `compile -m speed-profile -f`, 2 rounds alternated):** without: compiled none (`verify`), first frame 238–629 ms, data 427–455 ms, tabs 7.0–10.3% janky; with: `speed-profile`, first frame 250–347 ms, data 380–385 ms, tabs 5.2–5.3%. Full `speed` (reference): ~160 ms, ~240 ms, 5.9%.
+- On a sideloaded install the profile is compiled at the phone's next idle dexopt, not at install.

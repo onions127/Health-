@@ -63,6 +63,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // 1d: periodic background band sync (D21)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // PF5: installs the startup profile (baseline-prof.txt) on sideloaded installs; Compose brings 1.3.1, which predates Android 16's ART
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
     // Test-only: runs SQLiteOpenHelper-based DB tests on the JVM (plan decision D22). Not shipped in the APK.

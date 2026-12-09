@@ -47,6 +47,7 @@ Read-only audit. No source file was changed; this file is the only one created.
 | PF2 (kept) | sky shown ~0.1 s sooner | Renderer set up at app open, beside the data load: sky shown 1.38-1.59 s (was 1.54-1.62), glass 1.44-1.68 s (was 1.60-1.71). Setup itself (~0.9 s) is now the critical path. Details in LOG.md PF2 |
 | PF3 (kept) | sky setup 840-960 ms -> 96-152 ms | Cloud noise (0.8 s of setup) generated once and kept in the cache folder (20 MB, byte-identical on regeneration). First open after install: 2.5 s once. Details in LOG.md PF3 |
 | PF4 (kept) | right glass at ~1 s on an unbaked (live) sky, was ~6 s | Live sky sampled for the glass on its 2nd frame too; the default day look no longer sits over the night sky for 6 s on the first open after midnight. Details in LOG.md PF4 |
+| PF5 (kept) | app compiled from a startup profile after install | baseline-prof.txt + profileinstaller 1.4.1 (1.3.1 is too old for Android 16). After install + dexopt: data load 427-455 -> 380-385 ms, tabs 7.0-10.3% -> 5.2-5.3% janky, first frame steadier (250-347 ms). Details in LOG.md PF5 |
 
 Lint warnings worth noting: `DefaultLocale` (J2208BleManager.kt:345, J2208Protocol.kt:187), `ObsoleteSdkInt` (Notifications.kt:36, `mipmap-anydpi-v26`), `OldTargetApi`, 6 × `GradleDependency` (upgrades need approval, not proposed here).
 
