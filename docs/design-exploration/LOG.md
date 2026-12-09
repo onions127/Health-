@@ -2060,3 +2060,9 @@ S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 
 - **Changed:** a band frame keeps the last full frame's light shafts (they come from the sun or moon, above the band) and grades only the band's rows (scissor, as compose already did). The next full frame (≤ 33 ms) redraws both.
 - **Measured:** 4.8 / 5.0 / 4.9% janky, p99 34–38 ms (was 5.4–6.8%, p99 ~42). Scrolled sky looks as before (fresh start and after Home; shots in the session scratchpad, not kept).
 - **Found and fixed:** Home and back within ~1 s left the sky black, on the committed build too: the SurfaceView gets a new surface on return and only the first reached the renderer. `SkyRenderer.setSurface` now swaps the EGL window surface on the render thread and draws a frame at once. 3 of 3 quick returns show the sky (rest and scrolled).
+
+## PF2 · The sky set up while the data loads (2026-12-09, performance)
+
+- `MainActivity.onCreate` (Sky preview on) starts a renderer with no surface (`SkyRenderer.prewarm`): shaders, noise and targets build while the data loads; the first sky page `take`s it when its frame matches (`skyFrameH`) and hands over its surface through `setSurface` (PF1). Frames drawn before the surface skip `present`.
+- S21, bench build, 3 cold starts each, ms from launch: sky shown 1540 / 1618 / 1551 → 1586 / 1375 / 1384; glass measured 1617 / 1706 / 1601 → 1680 / 1439 / 1452. About 0.1 s: on the optimized build the data takes ~0.4 s, so setup (780 ms alone, 890–1055 ms beside the data load) is now what the sky waits for, then the bake read (~370 ms).
+- Quick return (PF1) checked again: sky shown, no crash.

@@ -67,6 +67,13 @@ fun SkyHost(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: ScrollState, g
     }
 }
 
+/** PF2: the sky page's frame for this window (as [SkyHost] works it out), known before the page shows. */
+fun skyFrameH(activity: android.app.Activity): Int {
+    val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) activity.windowManager.currentWindowMetrics.bounds.let { it.width() to it.height() }
+        else android.graphics.Point().also { @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.getRealSize(it) }.let { it.x to it.y }
+    return (824L * h / w).toInt() and 1.inv()
+}
+
 /**
  * Sky pages draw edge to edge, as the boards (the 412 × 915 frame includes the status bar and the gesture area): the sky shows
  * behind the status bar, the tab bar's glass behind the gesture bar. Status and navigation icons follow the sky ink.
@@ -105,7 +112,7 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
     val reduce = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
         ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
             try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.sky.reduce")).inputStream.bufferedReader().readText().trim() == "1" } catch (_: Exception) { false }) }
-    val renderer = remember { SkyRenderer(ctx.applicationContext, 824, frameH, 2f).also { it.live = !reduce; it.reduceMotion = reduce } }
+    val renderer = remember { (SkyRenderer.take(824, frameH, 2f) ?: SkyRenderer(ctx.applicationContext, 824, frameH, 2f)).also { it.live = !reduce; it.reduceMotion = reduce } }
     val tiltSensor = remember { if (reduce) null else TiltSensor(ctx.applicationContext, renderer.tilt) }
     val glass = remember { SkyGlass(renderer, goodBad) }
 

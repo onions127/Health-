@@ -68,7 +68,10 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     /** Showing baked layers (true) or the live render (false); for the page's notes and tests. */
     @Volatile var playingBaked = false; private set
 
-    fun start(out: Surface) { shown(true); h.post { try { init(out); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
+    fun start(out: Surface) { shown(true); if (warmed) setSurface(out) else h.post { try { init(out); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
+    /** PF2: set up without a surface (shaders, noise, targets) while the app loads its data; [start] then only hands the surface over. */
+    private fun warm() { warmed = true; h.post { try { init(null); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
+    @Volatile private var warmed = false
     fun stop() { shown(false); running = false; poke(); h.post { release() }; thread.quitSafely(); loader.shutdownNow() }
     fun pause() { shown(false); paused = true; Log.i(TAG, "frames: ${frames[0]} full, ${frames[1]} band; tilt reached x %.2f y %.2f".format(tiltMax[0], tiltMax[1])) }
     private val tiltMax = FloatArray(2)
@@ -450,6 +453,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     /** SG1: how far the sky is blurred, 0..1 (eased over the first 200 CSS px of scroll, as SC1's land). */
     private var skyT = 0f
     private fun present(withGlass: Boolean) {
+        if (!::sceneSurf.isInitialized) return   // warm (PF2): no surface yet; the frame drawn when it arrives shows the sky
         val t = skyT
         if (withGlass || t > 0f) pyramid(t > 0f)
         EGL14.eglMakeCurrent(dpy, sceneSurf, sceneSurf, eglCtx)
@@ -522,6 +526,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
                 EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
                 if (::sceneSurf.isInitialized) EGL14.eglDestroySurface(dpy, sceneSurf)
                 sceneSurf = EGL14.eglCreateWindowSurface(dpy, cfg, o, intArrayOf(EGL14.EGL_NONE), 0)
+                if (!::glassSurf.isInitialized) glassReader?.let { glassSurf = EGL14.eglCreateWindowSurface(dpy, cfg, it.surface, intArrayOf(EGL14.EGL_NONE), 0) }
                 glassDirty = true; Log.i(TAG, "new surface") }   // glassDirty: draw a frame into it at once
             if (paused) { idle(); continue }
             val g = inputGen
@@ -711,6 +716,13 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     }
 
     companion object {
+        /** PF2: the renderer set up at app open ([prewarm]); the first sky page [take]s it when its frame matches. */
+        private var warm: SkyRenderer? = null
+        fun prewarm(ctx: Context, w: Int, h: Int, dpr: Float) = synchronized(Companion) { if (warm == null) warm = SkyRenderer(ctx, w, h, dpr).also { it.warm() } }
+        fun take(w: Int, h: Int, dpr: Float): SkyRenderer? = synchronized(Companion) {
+            val r = warm; warm = null
+            if (r != null && (r.W != w || r.H != h || r.dpr != dpr)) { Log.i(TAG, "warm renderer ${r.W}x${r.H} unused (page ${w}x$h)"); r.stop(); null } else r
+        }
         private const val TAG = "SkyRenderer"
         /** Sky pages on screen now: a bake holds while any is (RP3: baking beside the visible sky left 12-31% of its frames janky). */
         @Volatile var visiblePages = 0; private set
