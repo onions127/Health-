@@ -441,10 +441,14 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun bandScissor() { GLES30.glEnable(GLES30.GL_SCISSOR_TEST); val y0 = (H * (1f - BAND_BOT)).toInt(); GLES30.glScissor(0, y0, W, Math.ceil(H * (1.0 - BAND_TOP)).toInt() - y0) }
     private fun post(band: Boolean = false) {
         val o = prm ?: return
-        pass(pB, a, acc) { u2(pB, "uDst", a.w.toFloat(), a.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / acc.w, 1.5f / acc.h); u1(pB, "uTh", .72f) }
-        blur(a, b, a)
-        pass(pB, c, a) { u2(pB, "uDst", c.w.toFloat(), c.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / a.w, 1.5f / a.h); u1(pB, "uTh", -10f) }
-        blur(c, d, c)
+        // PF6: the bloom's sources (sun, moon, lit cloud) are sky, which a scroll does not move; a band frame keeps the last full
+        // frame's bloom (~5 ms of GPU on the S21), redrawn by the next full frame
+        if (!band) {
+            pass(pB, a, acc) { u2(pB, "uDst", a.w.toFloat(), a.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / acc.w, 1.5f / acc.h); u1(pB, "uTh", .72f) }
+            blur(a, b, a)
+            pass(pB, c, a) { u2(pB, "uDst", c.w.toFloat(), c.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / a.w, 1.5f / a.h); u1(pB, "uTh", -10f) }
+            blur(c, d, c)
+        }
         // PF1: the shafts come from the sun or moon above the band; a band frame keeps the last full frame's (9 ms of GPU on the S21)
         if (o.raysOn && !band) { pass(pR, r, acc) { apply(pR, o.rays); u2(pR, "uDst", r.w.toFloat(), r.h.toFloat()); u2(pR, "uRes", W.toFloat(), H.toFloat()) }; blur(r, b, r) }
         apply(pF, o.final)

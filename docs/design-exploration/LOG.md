@@ -2088,3 +2088,11 @@ S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 
 - The profile installer Compose brings (1.3.1) answers 3 (ART version unsupported) on Android 16, so nothing was installed: `androidx.profileinstaller:profileinstaller:1.4.1` declared (approved 2026-12-10); it answers 1 (installed).
 - **Measured (S21, install → profile broadcast → `compile -m speed-profile -f`, 2 rounds alternated):** without: compiled none (`verify`), first frame 238–629 ms, data 427–455 ms, tabs 7.0–10.3% janky; with: `speed-profile`, first frame 250–347 ms, data 380–385 ms, tabs 5.2–5.3%. Full `speed` (reference): ~160 ms, ~240 ms, 5.9%.
 - On a sideloaded install the profile is compiled at the phone's next idle dexopt, not at install.
+
+## PF6 · The bloom kept on scroll frames; what is left of the scroll lag (2026-12-10, performance)
+
+Conditions changed since PF1: after midnight the day has no bakes, so the sky runs live; baselines re-measured the same night (S21, bench + AOT `speed`, 3 × 12 swipes).
+- **Changed:** a band frame keeps the last full frame's bloom (bright pass + two blur levels, ~5 ms of GPU): its sources are sky, which a scroll does not move.
+- **Measured:** committed 4.8 / 5.7 / 6.4% janky, p50 18, p90 27–32, p99 38–40, GPU p50 14 ms → 5.8 / 6.1 / 6.7%, p50 14–17, p90 24–25, p99 32–36, GPU p50 9–12 ms. Every frame time falls; the janky count stays in the same 5–7% band. Mid-scroll shot at night: glow and blur as before.
+- **Tried and reverted:** sky scroll redraws capped at 30 fps (cards at 60): 6.1 / 7.4 / 7.6%, worse.
+- **What is left:** the scroll frames are no longer what the count tracks. PF1's still-sky test (3.3–3.6%, baked day) is the floor for this page with the live layer and the glass image as designed; going lower means changing them (the live layer during a scroll, how often the glass image is sent), which is a look change for a design round.
