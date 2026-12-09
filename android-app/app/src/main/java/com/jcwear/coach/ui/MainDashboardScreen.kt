@@ -105,6 +105,9 @@ fun MainDashboardScreen(
     var checkResult by remember { mutableStateOf<MorningCheckResult?>(null) }
     // A check saved a moment ago, shown until the reloaded series has it (so the start card doesn't flash back).
     var savedCheck by remember { mutableStateOf<Pair<LocalDate, MorningCheck>?>(null) }
+    // readiness when the check began (MC2's "79 → 90"); null when the result is reopened from Today's header line
+    var checkBefore by remember { mutableStateOf<Int?>(null) }
+    var checkReopened by remember { mutableStateOf(false) }
     fun onCheckResult(r: MorningCheckResult) {
         checkResult = r
         if (r is MorningCheckResult.Saved) savedCheck = localDateOf(r.check.measuredAtMs, ZoneId.systemDefault()) to r.check
@@ -134,6 +137,9 @@ fun MainDashboardScreen(
     var useMetricUnits by remember { mutableStateOf(settings.useMetricUnits) }
 
     var profileName by remember { mutableStateOf(settings.profileName) }
+    var skyPreview by remember { mutableStateOf(settings.skyPreview) }
+    var syncMin by remember { mutableStateOf(settings.backgroundSyncMin) }
+    var showSky by remember { mutableStateOf(false) }
 
     // System back (button or edge swipe) does what the on-screen back does, innermost screen first.
     BackHandler(
@@ -152,6 +158,7 @@ fun MainDashboardScreen(
 
     var chatMessages by remember { mutableStateOf(listOf<ClaudeCoachRepository.ChatMessage>()) }
     var customCoachInput by remember { mutableStateOf("") }
+    var coachPending by remember { mutableStateOf(false) }
 
     // Countdown while measuring; the BLE callback moves the flow to the result.
     LaunchedEffect(checkStep) {
@@ -164,7 +171,12 @@ fun MainDashboardScreen(
                     checkCountdown--
                 }
             }
-            onCheckResult(syncCoordinator.morningCheck()) // saved inside, even if this screen is left meanwhile
+            // debug builds without a band: `adb shell setprop debug.check fail|unsaved|noband|<HRV ms>` plays that outcome after 6 s (a number is saved)
+            val fake = if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) try { Runtime.getRuntime().exec(arrayOf("getprop", "debug.check")).inputStream.bufferedReader().readText().trim() } catch (_: Exception) { "" } else ""
+            if (fake.isNotEmpty()) { delay(6_000); val c = MorningCheck(fake.toDoubleOrNull() ?: 64.0, System.currentTimeMillis(), MorningCheck.SOURCE_HRV)
+                onCheckResult(when (fake) { "fail" -> MorningCheckResult.MeasureFailed; "noband" -> MorningCheckResult.NoBand; "unsaved" -> MorningCheckResult.SaveFailed(c)
+                    else -> syncCoordinator.retrySaveMorningCheck(MorningCheckResult.SaveFailed(c)) }) }
+            else onCheckResult(syncCoordinator.morningCheck()) // saved inside, even if this screen is left meanwhile
             ticker.cancel()
             if (checkStep == CheckFlowStep.MEASURING) checkStep = CheckFlowStep.RESULT
         }
@@ -185,6 +197,10 @@ fun MainDashboardScreen(
     }
 
     val today = days.last()
+    if (showSky) {   // Sky (preview), full screen
+        com.jcwear.coach.ui.sky.SkyPreviewScreen(readiness = today.readiness, onBack = { showSky = false })
+        return
+    }
     LaunchedEffect(openNightKey, days) {
         val key = openNightKey ?: return@LaunchedEffect
         val idx = days.indexOfLast { it.sleep?.sessionKey == key }
@@ -201,13 +217,161 @@ fun MainDashboardScreen(
 
     CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits)) {
     WeightLogScope(viewModel, days, settings.weightKg) {
+    // Coach: a question goes to the repository with the last 14 real days; the answer (Claude, or the offline fallback) follows
+    val askCoach: (String) -> Unit = { question ->
+        val updated = (chatMessages + ClaudeCoachRepository.ChatMessage("user", question)).takeLast(4)
+        chatMessages = updated
+        customCoachInput = ""
+        coachPending = true
+        scope.launch {
+            try {
+                val reply = coachRepo.askClaudeCoach(
+                    messages = updated,
+                    includeHealthContext = true,
+                    recentReports = recentReal,
+                    homelabBaseUrl = homelabUrl,
+                    apiToken = homelabToken,
+                    anthropicApiKey = anthropicKey
+                )
+                chatMessages = (updated + ClaudeCoachRepository.ChatMessage("assistant", reply)).takeLast(4)
+            } finally { coachPending = false }
+        }
+    }
+    val handOffToClaude: (String) -> Unit = { question ->
+        val prompt = coachRepo.buildClaudeProPrompt(
+            userQuestion = question.ifBlank { "Based on my last 14 days, how should I train today?" },
+            recentReports = recentReal
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Health++ Claude Pro Brief", prompt))
+        Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
+        launchClaudeProAppOrWeb(context)
+    }
+    // Settings, built once for the shipped page and the sky's (SE1)
+    val settingsUi = SettingsUi(
+                connectionState = connState,
+                syncStatusText = syncPill.first,
+                batteryPct = batteryPct,
+                bandNote = settings.bandClockDriftSec?.takeIf { abs(it) > 120 }?.let { "Band clock is ${abs(it) / 60} min off" },
+                lastBackupText = remember(recentSyncsJson, homelabUrl, nowMs) { // re-read after each recorded event
+                    when {
+                        homelabUrl.isBlank() -> "Set up backup"
+                        settings.lastBackupError.isNotBlank() -> "Backup failed: ${settings.lastBackupError} · Retry"
+                        settings.lastBackupAt > 0 -> "Backed up ${agoText(settings.lastBackupAt, nowMs)}"
+                        else -> "Not backed up yet"
+                    }
+                },
+                cleanupPending = cleanupPending,
+                recentSyncs = remember(recentSyncsJson) {
+                    val arr = JSONArray(recentSyncsJson)
+                    (0 until arr.length()).map { recentSyncLine(arr.getJSONObject(it)) }
+                },
+                onForgetBand = onForgetBand,
+                companionPaired = companionPaired,
+                onPairCompanion = onPairCompanion,
+                homelabUrl = homelabUrl,
+                useMetricUnits = useMetricUnits,
+                historyDays = days.count { it.hasData },
+                onOpenSyncSheet = { activeSheet = ActiveSheet.SYNC },
+                onBackupNow = {
+                    if (homelabUrl.isBlank()) activeSheet = ActiveSheet.SERVER_CONFIG
+                    else syncCoordinator.backupNow()
+                },
+                onEditServerUrl = { activeSheet = ActiveSheet.SERVER_CONFIG },
+                onToggleUnits = {
+                    useMetricUnits = !useMetricUnits
+                    settings.useMetricUnits = useMetricUnits
+                },
+                profileName = profileName,
+                heightText = settings.heightCm?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 2.54) } ?: "",
+                weightText = settings.weightKg?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 0.45359237) } ?: "",
+                onSaveName = { profileName = it; settings.profileName = it },
+                onSaveHeight = { settings.heightCm = parseHeightCm(it, useMetricUnits); viewModel.refresh() },
+                onSaveWeight = { settings.weightKg = parseWeightKg(it, useMetricUnits); viewModel.refresh() },
+                morningNotifyOn = morningNotifyOn,
+                onToggleMorningNotify = onToggleMorningNotify,
+                bedtime = bedtime,
+                exportStatus = exportStatus,
+                skyPreviewOn = skyPreview,
+                onToggleSkyPreview = { skyPreview = !skyPreview; settings.skyPreview = skyPreview },
+                onOpenSky = { showSky = true },
+                syncMin = syncMin,
+                onSetSyncMin = { syncMin = it; settings.backgroundSyncMin = it; com.jcwear.coach.ble.SyncWorker.schedule(context, changed = true) },
+                onExportAll = {
+                    if (exportStatus != EXPORTING) scope.launch {
+                        exportStatus = EXPORTING
+                        exportStatus = try {
+                            val zip = viewModel.exportAll(context.cacheDir, days)
+                            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", zip)
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                    "Share Health++ export"
+                                )
+                            )
+                            null
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            "Export failed: ${e.message ?: e.javaClass.simpleName}. Free space and try again."
+                        }
+                    }
+                }
+    )
+    // lock plan step 5: with "Sky (preview)" on, Today, Sleep, Trends and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
+    // until theirs land)
+    // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
+    val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
+    val skyTab = skyPreview && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
+        (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(HealthColors.BgDeep)
             .nestedScroll(pullState.nestedScrollConnection)
     ) {
-        Column(
+        if (skyTab) com.jcwear.coach.ui.sky.SkyTabs(
+            tab = currentTab,
+            days = days,
+            battery = batteryPct,
+            onSaveLabel = viewModel::saveLabel,
+            coach = com.jcwear.coach.ui.sky.SkyCoachChat(chatMessages, coachPending, customCoachInput, { customCoachInput = it }, askCoach, handOffToClaude),
+            check = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,
+            syncFailed = syncPill.first.takeIf { syncPill.second },
+            onSelectTab = { tab -> currentTab = tab },
+            onStartCheck = { checkStep = CheckFlowStep.INTRO },
+            onRetrySync = {
+                when ((syncState as? SyncState.Failed)?.reason) {
+                    SyncFailureReason.PERMISSION_MISSING -> onRequestBlePermissions()
+                    SyncFailureReason.BLUETOOTH_OFF -> context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    else -> syncCoordinator.sync("RETRY")
+                }
+            },
+            // on the sky, Sleep opens the Sleep tab (its night is drawn there, SL1)
+            onOpenMetric = { metricId -> if (metricId == "sleep") currentTab = MainTab.SLEEP else { selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId } },
+            onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
+            metric = skyMetric, range = selectedRange, onRange = { selectedRange = it },
+            selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null },
+            loadDay = { id -> viewModel.dayReadings(id, days) },
+            calendarOpen = activeSheet == ActiveSheet.CALENDAR, onCloseCalendar = { activeSheet = ActiveSheet.NONE },
+            onOpenDay = { idx -> viewingHistoryDayIndex = idx.takeIf { it != days.lastIndex }; activeSheet = ActiveSheet.NONE; currentTab = MainTab.TODAY },
+            pastIdx = viewingHistoryDayIndex, onBackToToday = { viewingHistoryDayIndex = null },
+            settings = com.jcwear.coach.ui.sky.SkySettingsArgs(settingsUi, when (val st = syncState) {
+                is SyncState.Failed -> if (st.reason == SyncFailureReason.BLUETOOTH_OFF) com.jcwear.coach.domain.SettingsPage.Band.BLUETOOTH_OFF else com.jcwear.coach.domain.SettingsPage.Band.NOT_FOUND
+                is SyncState.Connecting, is SyncState.Syncing -> com.jcwear.coach.domain.SettingsPage.Band.SYNCING
+                else -> com.jcwear.coach.domain.SettingsPage.Band.CONNECTED
+            }, settings.lastSyncAt, nowMs, onBack = { currentTab = MainTab.TODAY }),
+            checkSheet = if (checkStep == CheckFlowStep.NONE) null else com.jcwear.coach.ui.sky.SkyCheckArgs(
+                checkStep, checkCountdown, liveFrames.mapNotNull { f -> f.hrBpm.takeIf { it > 0 } }, checkResult, checkBefore, checkReopened,
+                onBegin = { checkBefore = today.readiness; checkReopened = false; onRequestBlePermissions(); checkStep = CheckFlowStep.MEASURING },
+                onClose = { checkStep = CheckFlowStep.NONE },
+                onRetrySave = { failed -> scope.launch { onCheckResult(syncCoordinator.retrySaveMorningCheck(failed)) } },
+                onRedo = { checkReopened = false; checkStep = CheckFlowStep.INTRO }),
+            onOpenCheck = {
+                (today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second)?.let { c ->
+                    checkResult = MorningCheckResult.Saved(c); checkBefore = null; checkReopened = true; checkStep = CheckFlowStep.RESULT }
+            }
+        ) else Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -257,7 +421,7 @@ fun MainDashboardScreen(
                         MetricDetailView(
                             metricId = metricId,
                             days = days,
-                            selectedRange = selectedRange,
+                            selectedRange = selectedRange.takeIf { it != "Today" } ?: "Month",   // the old page has no Today range
                             selectedDayIndex = selectedChartDayIdx,
                             onSelectRange = { selectedRange = it },
                             onSelectDayIndex = { selectedChartDayIdx = it },
@@ -299,6 +463,9 @@ fun MainDashboardScreen(
                     )
                 }
 
+                // the Sleep tab exists on the sky only; with the switch off (or API < 29) it shows the shipped Sleep Trends
+                currentTab == MainTab.SLEEP -> SleepTrendsView(days = days, onOpenNight = { sleepNightIdx = it; activeDetailMetric = "sleepTrends" }, onBack = { currentTab = MainTab.TODAY })
+
                 currentTab == MainTab.TRENDS -> {
                     TrendsTabView(
                         days = days,
@@ -318,110 +485,21 @@ fun MainDashboardScreen(
                         },
                         inputText = customCoachInput,
                         onInputChange = { customCoachInput = it },
-                        onAskQuestion = { question ->
-                            val updated = (chatMessages + ClaudeCoachRepository.ChatMessage("user", question)).takeLast(4)
-                            chatMessages = updated
-                            customCoachInput = ""
-                            scope.launch {
-                                val reply = coachRepo.askClaudeCoach(
-                                    messages = updated,
-                                    includeHealthContext = true,
-                                    recentReports = recentReal,
-                                    homelabBaseUrl = homelabUrl,
-                                    apiToken = homelabToken,
-                                    anthropicApiKey = anthropicKey
-                                )
-                                chatMessages = (updated + ClaudeCoachRepository.ChatMessage("assistant", reply)).takeLast(4)
-                            }
-                        },
-                        onAskInClaudeProApp = { question ->
-                            val prompt = coachRepo.buildClaudeProPrompt(
-                                userQuestion = question.ifBlank { "Based on my last 14 days, how should I train today?" },
-                                recentReports = recentReal
-                            )
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Health++ Claude Pro Brief", prompt))
-                            Toast.makeText(context, "Copied 14-day brief! Paste in Claude Pro.", Toast.LENGTH_LONG).show()
-                            launchClaudeProAppOrWeb(context)
-                        }
+                        onAskQuestion = askCoach,
+                        onAskInClaudeProApp = handOffToClaude
                     )
                 }
 
                 currentTab == MainTab.SETTINGS -> {
-                    val drift = settings.bandClockDriftSec
-                    SettingsTabView(
-                        connectionState = connState,
-                        syncStatusText = syncPill.first,
-                        batteryPct = batteryPct,
-                        bandNote = drift?.takeIf { abs(it) > 120 }?.let { "Band clock is ${abs(it) / 60} min off" },
-                        lastBackupText = remember(recentSyncsJson, homelabUrl, nowMs) { // re-read after each recorded event
-                            when {
-                                homelabUrl.isBlank() -> "Set up backup"
-                                settings.lastBackupError.isNotBlank() -> "Backup failed: ${settings.lastBackupError} · Retry"
-                                settings.lastBackupAt > 0 -> "Backed up ${agoText(settings.lastBackupAt, nowMs)}"
-                                else -> "Not backed up yet"
-                            }
-                        },
-                        cleanupPending = cleanupPending,
-                        recentSyncs = remember(recentSyncsJson) {
-                            val arr = JSONArray(recentSyncsJson)
-                            (0 until arr.length()).map { recentSyncLine(arr.getJSONObject(it)) }
-                        },
-                        onForgetBand = onForgetBand,
-                        companionPaired = companionPaired,
-                        onPairCompanion = onPairCompanion,
-                        homelabUrl = homelabUrl,
-                        useMetricUnits = useMetricUnits,
-                        historyDays = days.count { it.hasData },
-                        onOpenSyncSheet = { activeSheet = ActiveSheet.SYNC },
-                        onBackupNow = {
-                            if (homelabUrl.isBlank()) activeSheet = ActiveSheet.SERVER_CONFIG
-                            else syncCoordinator.backupNow()
-                        },
-                        onEditServerUrl = { activeSheet = ActiveSheet.SERVER_CONFIG },
-                        onToggleUnits = {
-                            useMetricUnits = !useMetricUnits
-                            settings.useMetricUnits = useMetricUnits
-                        },
-                        profileName = profileName,
-                        heightText = settings.heightCm?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 2.54) } ?: "",
-                        weightText = settings.weightKg?.let { String.format(java.util.Locale.US, "%.0f", if (useMetricUnits) it else it / 0.45359237) } ?: "",
-                        onSaveName = { profileName = it; settings.profileName = it },
-                        onSaveHeight = { settings.heightCm = parseHeightCm(it, useMetricUnits); viewModel.refresh() },
-                        onSaveWeight = { settings.weightKg = parseWeightKg(it, useMetricUnits); viewModel.refresh() },
-                        morningNotifyOn = morningNotifyOn,
-                        onToggleMorningNotify = onToggleMorningNotify,
-                        bedtime = bedtime,
-                        exportStatus = exportStatus,
-                        onExportAll = {
-                            if (exportStatus != EXPORTING) scope.launch {
-                                exportStatus = EXPORTING
-                                exportStatus = try {
-                                    val zip = viewModel.exportAll(context.cacheDir, days)
-                                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", zip)
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
-                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                            "Share Health++ export"
-                                        )
-                                    )
-                                    null
-                                } catch (e: Exception) {
-                                    if (e is kotlinx.coroutines.CancellationException) throw e
-                                    "Export failed: ${e.message ?: e.javaClass.simpleName}. Free space and try again."
-                                }
-                            }
-                        }
-                    )
+                    SettingsTabView(settingsUi)
                 }
             }
         }
 
-        PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        if (!skyTab) PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
 
-        // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings)
-        BottomNavBar(
+        // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings); the sky Today draws its own on glass
+        if (!skyTab) BottomNavBar(
             activeTab = currentTab,
             onSelectTab = { tab ->
                 activeDetailMetric = null
@@ -432,7 +510,18 @@ fun MainDashboardScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        if (activeSheet != ActiveSheet.NONE) {
+        val saveServerConfig = { url: String, token: String, key: String ->
+            settings.homelabBaseUrl = url
+            settings.homelabApiToken = token
+            settings.anthropicApiKey = key
+            homelabUrl = settings.homelabBaseUrl
+            homelabToken = settings.homelabApiToken
+            anthropicKey = settings.anthropicApiKey
+        }
+        // on the sky the Calendar is its own glass sheet (SkyTabs), and the server is a dialog like Settings' other edits (ST1)
+        if (skyTab && activeSheet == ActiveSheet.SERVER_CONFIG)
+            ServerConfigDialog(homelabUrl, homelabToken, anthropicKey, saveServerConfig) { activeSheet = ActiveSheet.NONE }
+        else if (activeSheet != ActiveSheet.NONE && !(skyTab && activeSheet == ActiveSheet.CALENDAR)) {
             BottomSheetOverlay(
                 sheet = activeSheet,
                 connectionState = connState,
@@ -443,14 +532,7 @@ fun MainDashboardScreen(
                 homelabUrl = homelabUrl,
                 homelabToken = homelabToken,
                 anthropicKey = anthropicKey,
-                onSaveServerConfig = { url, token, key ->
-                    settings.homelabBaseUrl = url
-                    settings.homelabApiToken = token
-                    settings.anthropicApiKey = key
-                    homelabUrl = settings.homelabBaseUrl
-                    homelabToken = settings.homelabApiToken
-                    anthropicKey = settings.anthropicApiKey
-                },
+                onSaveServerConfig = saveServerConfig,
                 onTriggerSync = {
                     onRequestBlePermissions()
                     syncCoordinator.sync("MANUAL")

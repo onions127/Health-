@@ -38,6 +38,8 @@ data class MorningReading(val rmssdMs: Double, val estimated: Boolean)
 /** Outcome of a morning check (R1). Only [Saved] means the value is in the database. */
 sealed interface MorningCheckResult {
     data object MeasureFailed : MorningCheckResult
+    /** The band did not answer before the check could start (MC2). */
+    data object NoBand : MorningCheckResult
     data class Saved(val check: MorningCheck) : MorningCheckResult
     /** Measured but not stored; [SyncCoordinator.retrySaveMorningCheck] retries the write without re-measuring. */
     data class SaveFailed(val check: MorningCheck) : MorningCheckResult
@@ -106,7 +108,10 @@ class SyncCoordinator(
     /** Morning Check under the same lock, so it never overlaps a sync. */
     suspend fun morningCheck(): MorningCheckResult = mutex.withLock {
         val reading = try {
-            connectWithRetry()
+            try { connectWithRetry() } catch (e: SyncFailure) {
+                Log.w(TAG, "Morning check: band not found: $e")
+                return@withLock MorningCheckResult.NoBand
+            }
             band.morningCheck60s()
         } catch (e: SyncFailure) {
             Log.w(TAG, "Morning check failed: $e")
@@ -125,12 +130,17 @@ class SyncCoordinator(
     /** NonCancellable: leaving the screen (Back) the moment the band finishes must not drop the measurement. */
     private suspend fun save(check: MorningCheck): MorningCheckResult = withContext(Dispatchers.IO + NonCancellable) {
         if (saveMorningCheck(check)) {
+            if (unsavedCheck == check) unsavedCheck = null
             onDataChanged()
             MorningCheckResult.Saved(check)
         } else {
+            unsavedCheck = check
             MorningCheckResult.SaveFailed(check)
         }
     }
+
+    /** A check measured but not stored, written again after the next sync (MC2 "Later: retry on the next sync"); this process only. */
+    @Volatile private var unsavedCheck: MorningCheck? = null
 
     private suspend fun connectWithRetry() {
         try {
@@ -163,6 +173,7 @@ class SyncCoordinator(
             band.disconnect()
             event.put("ms", now() - started)
         }
+        unsavedCheck?.let { save(it) }
         onDataChanged()
         if ((_state.value as? SyncState.Failed)?.reason.let { it == null || it == SyncFailureReason.HISTORY_TIMEOUT }) {
             backup(event)

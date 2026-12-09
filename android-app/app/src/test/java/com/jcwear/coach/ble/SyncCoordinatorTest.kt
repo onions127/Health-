@@ -171,9 +171,22 @@ class SyncCoordinatorTest {
     @Test
     fun failedMorningCheckSavesNothing() = runBlocking {
         val band = FakeBand().apply { connectFailures += SyncFailure(SyncFailureReason.BLUETOOTH_OFF) }
-        assertEquals(MorningCheckResult.MeasureFailed, coordinator(band).morningCheck())
+        assertEquals("a band that never answers is not found, not a bad reading (MC2)", MorningCheckResult.NoBand, coordinator(band).morningCheck())
         assertTrue(saved.isEmpty())
         assertEquals(0, dataChanged)
+    }
+
+    /** MC2 "Later: retry on the next sync": an unsaved check is written after the next sync, once. */
+    @Test
+    fun unsavedCheckIsWrittenOnTheNextSync() = runBlocking {
+        saveWorks = false
+        val c = coordinator(FakeBand())
+        val failed = c.morningCheck() as MorningCheckResult.SaveFailed
+        saveWorks = true
+        c.sync("OPEN").join()
+        assertEquals(listOf(failed.check), saved)
+        c.sync("PULL").join()
+        assertEquals(1, saved.size)
     }
 
     @Test
