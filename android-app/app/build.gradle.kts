@@ -24,6 +24,14 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // Release-speed build that installs over the debug app (same key, data kept), for on-phone measurement.
+        create("bench") {
+            initWith(getByName("release"))
+            isMinifyEnabled = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
