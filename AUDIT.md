@@ -43,7 +43,7 @@ Read-only audit. No source file was changed; this file is the only one created.
 | PF1 glass tests, same setup | small gain at most; reverted | Glass image not drawn by the cards (renderer still makes it): 5.5 / 4.5 / 5.0%, p50 17 ms, p90 25-26 ms. Glass image off + live layer off: 7.3 / 5.9 / 5.9%, p50 12 ms, p99 65-81 ms. With the sky nearly idle the jank stays: left are the sky's scroll-band frames (~40 per run, one per scroll change) and the GPU clock dropping to 130 MHz when idle |
 | PF1 still-sky test, same setup | **jank about halved**; reverted (test only) | Sky ignores scroll (no SC1 lift/blur/fade, no band frames; live layer and glass on): 3.3 / 3.5 / 3.6% janky, p50 13-17 ms, p90 23-24 ms, p99 30-32 ms (baseline 5.4-6.8%, p99 ~42). The scroll-band frames are the largest single cause; the rest is the live layer's GPU load |
 | PF1 fix (kept) | 4.8 / 5.0 / 4.9% janky, p99 34-38 ms | Band frames skip the light shafts (9 ms of GPU each) and grade only the band rows. Details in LOG.md PF1 |
-| Bug found | sky stays black | Home and back within ~1 s leaves the renderer paused (no init after the pause log); committed build too |
+| Bug fixed (PF1) | sky black after a quick return | Android gives the SurfaceView a new surface on return; only the first was handed to the renderer, which kept drawing into the dead one. Now `setSurface` swaps it; 3/3 runs of Home and back within 1 s show the sky |
 
 Lint warnings worth noting: `DefaultLocale` (J2208BleManager.kt:345, J2208Protocol.kt:187), `ObsoleteSdkInt` (Notifications.kt:36, `mipmap-anydpi-v26`), `OldTargetApi`, 6 × `GradleDependency` (upgrades need approval, not proposed here).
 

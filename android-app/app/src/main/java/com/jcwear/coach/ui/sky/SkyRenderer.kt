@@ -73,6 +73,10 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     fun pause() { shown(false); paused = true; Log.i(TAG, "frames: ${frames[0]} full, ${frames[1]} band; tilt reached x %.2f y %.2f".format(tiltMax[0], tiltMax[1])) }
     private val tiltMax = FloatArray(2)
     fun resume() { shown(true); paused = false; poke() }
+    /** The SurfaceView's new surface after the old one was destroyed (the app went to the background and came back): drawn into
+     *  from the next pass of the loop. Without it the sky kept drawing into the dead surface and showed black (PF1). */
+    fun setSurface(out: Surface) { newOut = out; poke() }
+    @Volatile private var newOut: Surface? = null
     private var isShown = false
     private fun shown(v: Boolean) = synchronized(Companion) { if (!offscreen && v != isShown) { isShown = v; visiblePages += if (v) 1 else -1 } }
     /** A new sky (or hour, season, seed). [fade]: the X1 transition: the picture on screen holds until the new sky is complete
@@ -514,6 +518,11 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
                 if (m != mode || frames.sum() == 0) { mode = m; Log.i(TAG, "scroll frames: mode $mode") }
                 if (frames.sum() == 0 && prop("debug.sky.live") == "0") { live = false; Log.i(TAG, "live layer off (debug)") }   // RP2's seam check
             }
+            newOut?.let { o -> newOut = null
+                EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
+                if (::sceneSurf.isInitialized) EGL14.eglDestroySurface(dpy, sceneSurf)
+                sceneSurf = EGL14.eglCreateWindowSurface(dpy, cfg, o, intArrayOf(EGL14.EGL_NONE), 0)
+                glassDirty = true; Log.i(TAG, "new surface") }   // glassDirty: draw a frame into it at once
             if (paused) { idle(); continue }
             val g = inputGen
             if (g != gen) {   // a new sky or hour: baked when the two keyframes around the hour are, else live

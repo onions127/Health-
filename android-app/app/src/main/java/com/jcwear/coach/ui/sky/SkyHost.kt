@@ -141,7 +141,7 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
             holder.setFormat(PixelFormat.RGBA_8888); holder.setFixedSize(renderer.W, renderer.H)
             holder.addCallback(object : SurfaceHolder.Callback {
                 var started = false
-                override fun surfaceCreated(h: SurfaceHolder) { if (!started) { started = true; renderer.start(h.surface) } }
+                override fun surfaceCreated(h: SurfaceHolder) { if (!started) { started = true; renderer.start(h.surface) } else renderer.setSurface(h.surface) }
                 override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
                 override fun surfaceDestroyed(h: SurfaceHolder) {}
             })
