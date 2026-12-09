@@ -2066,3 +2066,11 @@ S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 
 - `MainActivity.onCreate` (Sky preview on) starts a renderer with no surface (`SkyRenderer.prewarm`): shaders, noise and targets build while the data loads; the first sky page `take`s it when its frame matches (`skyFrameH`) and hands over its surface through `setSurface` (PF1). Frames drawn before the surface skip `present`.
 - S21, bench build, 3 cold starts each, ms from launch: sky shown 1540 / 1618 / 1551 → 1586 / 1375 / 1384; glass measured 1617 / 1706 / 1601 → 1680 / 1439 / 1452. About 0.1 s: on the optimized build the data takes ~0.4 s, so setup (780 ms alone, 890–1055 ms beside the data load) is now what the sky waits for, then the bake read (~370 ms).
 - Quick return (PF1) checked again: sky shown, no crash.
+
+## PF3 · The cloud noise kept, not rebuilt on every open (2026-12-10, performance)
+
+- Setup timed by step (S21, 3 cold starts): noise 768–865 ms of 840–959 ms; targets ~40, nine small programs 21–31, EGL 8–16, scene programs 3 (binary cache).
+- `GEN.glsl` has no seed, so the noise is the same on every open. It is now generated once, read back (RGBA/FLOAT, converted to half float: exact, the GPU wrote halves) and kept in `cache/sky-noise/noise-<sha1(GEN.glsl, GL version, half float)>.bin` (20 MB). Later opens upload it.
+- **Measured:** setup 840–960 ms → **96–152 ms** (noise from the file 25–42 ms). First open after install or a cache clear: 2.5 s once (readback). Setup now ends (~70 ms after launch) before the data (~250 ms).
+- **Same picture:** the file deleted and regenerated is byte-identical (MD5 97f652d84b9a…); the sky from the file looks as before.
+- Seen after midnight: a new day has no bakes until the night's bake runs, so the first open renders live (converged at 5.8 s).

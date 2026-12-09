@@ -141,6 +141,12 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         GLES30.glBindAttribLocation(p, 0, "a"); GLES30.glLinkProgram(p); checkProg(p, fs, name); return p
     }
 
+    private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+    /** The noise file when it is whole (exactly [n] bytes), else null. */
+    private fun readCache(f: File, n: Int): ByteBuffer? = if (f.length() != n.toLong()) null else try {
+        java.io.FileInputStream(f).channel.use { ch -> val b = ByteBuffer.allocateDirect(n); while (b.hasRemaining()) if (ch.read(b) < 0) return null; b.flip(); b }
+    } catch (_: Exception) { null }
+
     /** The scene programs from the program-binary cache when valid (a few ms), else compiled once and cached. */
     private fun scenePrograms(): Pair<Int, Int> {
         val srcs = listOf("SKY" to asset("SKY.glsl"), "LAND" to asset("LAND.glsl"))
@@ -298,23 +304,53 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     }
 
     private fun direct(f: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(f.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().also { it.put(f); it.position(0) }
+    /**
+     * The cloud noise (units 0-2: 128³ shape, 64³ detail, 512² weather map). GEN.glsl has no seed, so it is the same on every
+     * open: generated once (~0.8 s on the S21), read back and kept in the cache folder (~21 MB at half float), then loaded (PF3).
+     */
     private fun noise() {
-        val p = program(asset("GEN.glsl"), "GEN"); GLES30.glUseProgram(p)
-        val fb = IntArray(1); GLES30.glGenFramebuffers(1, fb, 0); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fb[0])
+        val t0 = now(); val src = asset("GEN.glsl")
         val ifmt = if (halfFloat) GLES30.GL_RGBA16F else GLES30.GL_RGBA8; val ty = if (halfFloat) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
-        fun setup(tg: Int) { GLES30.glTexParameteri(tg, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR); GLES30.glTexParameteri(tg, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-            listOf(GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_TEXTURE_WRAP_R).forEach { GLES30.glTexParameteri(tg, it, GLES30.GL_REPEAT) } }
-        fun vol(n: Int, mode: Int, unit: Int) {
-            val t = IntArray(1); GLES30.glGenTextures(1, t, 0); GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit); GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, t[0])
-            GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, ifmt, n, n, n, 0, GLES30.GL_RGBA, ty, null); setup(GLES30.GL_TEXTURE_3D)
-            GLES30.glViewport(0, 0, n, n); u1(p, "uN", n.toFloat()); u1i(p, "uMode", mode)
-            for (z in 0 until n) { GLES30.glFramebufferTextureLayer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, t[0], 0, z); u1(p, "uZ", z.toFloat()); GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3) }
+        val px = if (halfFloat) 8 else 4
+        val dims = listOf(intArrayOf(128, 128, 128), intArrayOf(64, 64, 64), intArrayOf(512, 512, 1))
+        val bytes = dims.map { it[0] * it[1] * it[2] * px }
+        val file = File(File(ctx.cacheDir, "sky-noise").also { it.mkdirs() }, "noise-${sha1(src + GLES30.glGetString(GLES30.GL_VERSION) + halfFloat)}.bin")
+        val cached = readCache(file, bytes.sum())
+        val tex = IntArray(3); GLES30.glGenTextures(3, tex, 0)
+        dims.forEachIndexed { i, d ->
+            val tg = if (i < 2) GLES30.GL_TEXTURE_3D else GLES30.GL_TEXTURE_2D
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i); GLES30.glBindTexture(tg, tex[i])
+            val data = cached?.duplicate()?.also { val off = bytes.take(i).sum(); it.position(off); it.limit(off + bytes[i]) }?.slice()
+            if (i < 2) GLES30.glTexImage3D(tg, 0, ifmt, d[0], d[1], d[2], 0, GLES30.GL_RGBA, ty, data) else GLES30.glTexImage2D(tg, 0, ifmt, d[0], d[1], 0, GLES30.GL_RGBA, ty, data)
+            GLES30.glTexParameteri(tg, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR); GLES30.glTexParameteri(tg, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            listOf(GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_TEXTURE_WRAP_R).forEach { GLES30.glTexParameteri(tg, it, GLES30.GL_REPEAT) }
         }
-        vol(128, 0, 0); vol(64, 1, 1)
-        val w = IntArray(1); GLES30.glGenTextures(1, w, 0); GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, w[0])
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, ifmt, 512, 512, 0, GLES30.GL_RGBA, ty, null); setup(GLES30.GL_TEXTURE_2D)
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, w[0], 0)
-        GLES30.glViewport(0, 0, 512, 512); u1(p, "uN", 512f); u1i(p, "uMode", 2); u1(p, "uZ", 0f); GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        if (cached != null) { Log.i(TAG, "noise from cache in %.0f ms".format(ms(t0))) } else {
+            val p = program(src, "GEN"); GLES30.glUseProgram(p)
+            val fb = IntArray(1); GLES30.glGenFramebuffers(1, fb, 0); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fb[0])
+            val out = ByteBuffer.allocateDirect(bytes.sum()).order(ByteOrder.nativeOrder())
+            val layer = ByteBuffer.allocateDirect(512 * 512 * 16).order(ByteOrder.nativeOrder())   // one layer, read back as floats
+            dims.forEachIndexed { i, d ->
+                GLES30.glViewport(0, 0, d[0], d[1]); u1(p, "uN", d[0].toFloat()); u1i(p, "uMode", i)
+                for (z in 0 until d[2]) {
+                    if (i < 2) GLES30.glFramebufferTextureLayer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, tex[i], 0, z)
+                    else GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex[i], 0)
+                    u1(p, "uZ", z.toFloat()); GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+                    // ES 3.0 reads a float target back as RGBA/FLOAT; the GPU wrote half floats, so the conversion back is exact
+                    layer.clear(); GLES30.glReadPixels(0, 0, d[0], d[1], GLES30.GL_RGBA, if (halfFloat) GLES30.GL_FLOAT else GLES30.GL_UNSIGNED_BYTE, layer)
+                    val n = d[0] * d[1] * 4
+                    if (halfFloat) { val fl = layer.asFloatBuffer(); for (k in 0 until n) out.putShort(android.util.Half.toHalf(fl.get(k))) }
+                    else { layer.limit(n); out.put(layer) }
+                }
+            }
+            val err = GLES30.glGetError()
+            if (err == GLES30.GL_NO_ERROR) try {
+                out.flip(); val tmp = File(file.path + ".tmp")
+                java.io.FileOutputStream(tmp).channel.use { ch -> while (out.hasRemaining()) ch.write(out) }
+                if (!tmp.renameTo(file)) tmp.delete()
+            } catch (e: Exception) { Log.w(TAG, "noise not cached", e) }
+            Log.i(TAG, "noise generated in %.0f ms (cached: %s)".format(ms(t0), err == GLES30.GL_NO_ERROR))
+        }
         // the maples' branching: unit 15
         val tt = IntArray(1); GLES30.glGenTextures(1, tt, 0); GLES30.glActiveTexture(GLES30.GL_TEXTURE15); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tt[0])
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, SceneParams.SEG_MAX * 2, 2, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT, direct(SceneParams.treeTexture))
