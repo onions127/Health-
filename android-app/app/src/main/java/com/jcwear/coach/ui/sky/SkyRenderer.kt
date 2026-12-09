@@ -250,10 +250,12 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private var margin = 0
     private lateinit var smp: Tgt
     private var sampleWanted = false; private var sampledAt = 0L
-    /** [onSample] when one is due: the sky complete, no fade running, the page at rest. glReadPixels waits for the GPU (once a minute). */
-    private fun maybeSample(scroll: Float) {
+    /** [onSample] when one is due: the sky complete, no fade running, the page at rest. glReadPixels waits for the GPU (once a minute).
+     *  [early] (PF4): a live sky's 2nd frame already has its colours (the rest only sharpens), so the glass is measured then too,
+     *  not ~6 s later at convergence; the converged frame is measured again. */
+    private fun maybeSample(scroll: Float, early: Boolean = false) {
         val cb = onSample ?: return
-        if (!converged || trn != null || scroll != 0f || !(sampleWanted || ms(sampledAt) > 60_000)) return
+        if ((!converged && !early) || trn != null || scroll != 0f || !(sampleWanted || ms(sampledAt) > 60_000)) return
         val hour = input?.hour ?: return
         val t = now()
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fin.f); GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, smp.f)
@@ -265,7 +267,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         for (y in 0 until smp.h) { val row = (smp.h - 1 - y) * smp.w * 4   // GL rows run bottom-up; the frame is top row first
             for (x in 0 until smp.w) { val o = row + x * 4
                 px[y * smp.w + x] = ((buf.get(o).toInt() and 0xFF) shl 16) or ((buf.get(o + 1).toInt() and 0xFF) shl 8) or (buf.get(o + 2).toInt() and 0xFF) } }
-        sampleWanted = false; sampledAt = now()
+        sampleWanted = early; sampledAt = now()
         Log.i(TAG, "sample for the glass: ${smp.w}x${smp.h} at %.2f h in %.1f ms".format(hour, ms(t)))
         cb(com.jcwear.coach.domain.sky.GlassRule.Frame(px, smp.w, smp.h), hour)
     }
@@ -596,6 +598,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             } else if (k < 24) {
                 accumulate()
                 frame(sc, withGlass = true); lastScroll = sc; last = now()
+                if (k == 2) maybeSample(sc, early = true)
                 if (k == 24) { converged = true; driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }; Log.i(TAG, "converged"); maybeSample(sc) }
                 continue
             }

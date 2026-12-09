@@ -2074,3 +2074,10 @@ S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 
 - **Measured:** setup 840–960 ms → **96–152 ms** (noise from the file 25–42 ms). First open after install or a cache clear: 2.5 s once (readback). Setup now ends (~70 ms after launch) before the data (~250 ms).
 - **Same picture:** the file deleted and regenerated is byte-identical (MD5 97f652d84b9a…); the sky from the file looks as before.
 - Seen after midnight: a new day has no bakes until the night's bake runs, so the first open renders live (converged at 5.8 s).
+
+## PF4 · The glass measured on the first frames of a live sky (2026-12-10, performance)
+
+- First open after midnight (no bakes yet for the new day): the live sky is on screen from ~1 s, but the glass waited for convergence (24 frames, ~6 s) and the page meanwhile wore the default day look: pale glass, dark ink over the night sky ("81" dark navy on dark blue).
+- **Changed:** a live sky is also sampled for the glass on its 2nd frame (colours already right; later frames only sharpen), then again when converged. Not during a fade (X1) or a scroll.
+- **Measured (S21, 3 cold starts at 00:08):** glass decided ~0.8–0.9 s after setup, was ~6.1 s. Early and converged decisions agree (NIGHT, glass 0.22, card text 9.1:1); sky text 5.4:1 early, 3.3:1 converged (both over 3.0).
+- Not changed: the night bake still needs the charger and an idle phone, so a new day opened before it runs renders live (converged ~5.8 s).
