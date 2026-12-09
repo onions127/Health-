@@ -38,6 +38,7 @@ Read-only audit. No source file was changed; this file is the only one created.
 | S21 frames, debug | scroll Today 8.8% janky (p90 38 ms, p99 57 ms); tab switches 8.2% janky (p90 25 ms) | `dumpsys gfxinfo`; SP1 spike measured 0.28% scroll jank |
 | S21, `bench` build (R8, not debuggable), as installed | first frame ~155 ms; content ~1.8 s | series_load 296 ms, SkyRenderer init 785 ms (starts after data), bake 65 ms, glass 10 + 88 ms. Scroll 7.1% janky (p90 32), tabs 11% (p90 27) |
 | same, after `cmd package compile -m speed` | first frame ~158 ms | series_load 232 ms, init 758 ms, glass 8 + 45 ms. Scroll 6.5% janky (p90 26, p99 36), tabs 5.9%. Jank is GPU: "slow issue draw commands" 23/25, GPU p50 14 ms, p90 23 ms; display was at 60 Hz |
+| S21 GPU trace, bench build (2026-12-09) | page frames wait on the GPU | framestats (120 frames, swipes): UI thread p50 1.2 ms, draw issue 2.5 ms, **GPU wait after swap p50 14.7 ms, p90 31.3 ms**. GPU busy with the page still: 40-98% at 130-403 MHz (max 858); home screen: 17-27% at 130 MHz. The live sky layer (30 fps) keeps the Mali busy, so every page frame queues behind it. Earlier real-swipe numbers (LOG RP2-SG1): 6.5-8%, so not a regression. Trace: `scroll.pftrace` (Perfetto) |
 
 Lint warnings worth noting: `DefaultLocale` (J2208BleManager.kt:345, J2208Protocol.kt:187), `ObsoleteSdkInt` (Notifications.kt:36, `mipmap-anydpi-v26`), `OldTargetApi`, 6 × `GradleDependency` (upgrades need approval, not proposed here).
 
