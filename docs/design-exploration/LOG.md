@@ -2050,3 +2050,13 @@ STOP.
 - Unit tests: 204, all pass (new `GlassBackdropTest`). Shots (emulator, `debug.sky.noglass`): 15:10 and 23:10 on both paths, and the Log weight sheet at night: `tools/visual-loop/out/nb1-sheet.png` (local).
 
 **Approved (2026-11-28):** A26 with this fix ("otherwise let's continue").
+
+## PF1 · Scroll frames cheaper (2026-12-09, performance)
+
+S21, `bench` build (R8, not debuggable, AOT `speed`), Today at night, 3 runs × 12 adb swipes; the full table is in `AUDIT.md`.
+- Tested and reverted (no gain): live layer paused while scrolling, live layer off, card shadows off, glass image off. Samsung Settings with the same swipes: 0.21% janky, so the method is sound.
+- The sky still while scrolling (test only): 3.3–3.6% janky against 5.4–6.8%: the scroll-band frames are the largest cause.
+- A band frame, GPU per step (glFinish between steps, so slow absolute numbers): compose 7.7, post 17.5 (bright + blur 3.8, second bloom 1.4, **light shafts 9.0**, final 3.1), pyramid 3.9, present + glass 3.1 ms.
+- **Changed:** a band frame keeps the last full frame's light shafts (they come from the sun or moon, above the band) and grades only the band's rows (scissor, as compose already did). The next full frame (≤ 33 ms) redraws both.
+- **Measured:** 4.8 / 5.0 / 4.9% janky, p99 34–38 ms (was 5.4–6.8%, p99 ~42). Scrolled sky looks as before (fresh start and after Home; shots in the session scratchpad, not kept).
+- **Found, not fixed:** Home and back within ~1 s (`am start`) leaves the sky paused and the SurfaceView black, on the committed build too.

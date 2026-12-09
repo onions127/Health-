@@ -367,7 +367,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         val o = prm ?: return
         // RP2: a scroll-only frame re-composites only the rows the scroll changes (BAND_TOP..BAND_BOT); the rest of acc keeps the
         // last full frame, which is what a full compose would draw there (apart from the live layer, refreshed by the next full frame)
-        if (band) { GLES30.glEnable(GLES30.GL_SCISSOR_TEST); val y0 = (H * (1f - BAND_BOT)).toInt(); GLES30.glScissor(0, y0, W, Math.ceil(H * (1.0 - BAND_TOP)).toInt() - y0) }
+        if (band) bandScissor()
         apply(pC, o.compose)
         val drift = driftPx()
         slices.forEachIndexed { i, x -> GLES30.glActiveTexture(GLES30.GL_TEXTURE7 + i); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, x.t); u1i(pC, "uS$i", 7 + i); u2(pC, "uO$i", tiltX * Tilt.AMP[i] * dpr + if (i == 1) drift else 0f, tiltY * Tilt.AMP[i] * .6f * dpr) }
@@ -392,14 +392,20 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         val d = ms(driftT0) / 1000.0 * .8 * dpr; val k0 = .8 * E
         return (if (d < k0) d else k0 + .2 * E * (1 - Math.exp(-(d - k0) / (.2 * E)))).toFloat()
     }
-    private fun post() {
+    /** Limits drawing to the scroll band's rows (RP2). */
+    private fun bandScissor() { GLES30.glEnable(GLES30.GL_SCISSOR_TEST); val y0 = (H * (1f - BAND_BOT)).toInt(); GLES30.glScissor(0, y0, W, Math.ceil(H * (1.0 - BAND_TOP)).toInt() - y0) }
+    private fun post(band: Boolean = false) {
         val o = prm ?: return
         pass(pB, a, acc) { u2(pB, "uDst", a.w.toFloat(), a.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / acc.w, 1.5f / acc.h); u1(pB, "uTh", .72f) }
         blur(a, b, a)
         pass(pB, c, a) { u2(pB, "uDst", c.w.toFloat(), c.h.toFloat()); u2(pB, "uSrcTexel", 1.5f / a.w, 1.5f / a.h); u1(pB, "uTh", -10f) }
         blur(c, d, c)
-        if (o.raysOn) { pass(pR, r, acc) { apply(pR, o.rays); u2(pR, "uDst", r.w.toFloat(), r.h.toFloat()); u2(pR, "uRes", W.toFloat(), H.toFloat()) }; blur(r, b, r) }
+        // PF1: the shafts come from the sun or moon above the band; a band frame keeps the last full frame's (9 ms of GPU on the S21)
+        if (o.raysOn && !band) { pass(pR, r, acc) { apply(pR, o.rays); u2(pR, "uDst", r.w.toFloat(), r.h.toFloat()); u2(pR, "uRes", W.toFloat(), H.toFloat()) }; blur(r, b, r) }
         apply(pF, o.final)
+        // PF1: a band frame grades only the band's rows at full size (the rest of fin keeps the last full frame; bloom spilling past
+        // the band is redrawn by the next full frame, at most 33 ms later)
+        if (band) bandScissor()
         pass(pF, fin, acc) {
             u1i(pF, "uScene", 3)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE4); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.t); u1i(pF, "uB1", 4)
@@ -407,6 +413,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE6); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, r.t); u1i(pF, "uR", 6)
             u2(pF, "uRes", W.toFloat(), H.toFloat()); u1(pF, "uT", secs() % 100f)
         }
+        if (band) GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
     }
     /**
      * The blur pyramid, from the finished frame: g2, g4, g8 plain downsamples; while the page is scrolled also sb4 (the frame
@@ -482,7 +489,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         // the tilt moves on full frames only: a scroll band drawn at another tilt than the rows around it would show a seam
         if (!band) { val t = now(); tilt.step(if (tiltT == 0L) 0.0 else (t - tiltT) / 1e9); tiltT = t; tiltX = tilt.x.toFloat(); tiltY = tilt.y.toFloat()
             tiltMax[0] = maxOf(tiltMax[0], Math.abs(tiltX)); tiltMax[1] = maxOf(tiltMax[1], Math.abs(tiltY)) }
-        compose(scroll, band); post(); val tr = trn; if (tr != null) xfade(tr)
+        compose(scroll, band); post(band); val tr = trn; if (tr != null) xfade(tr)
         present(withGlass || tr != null)
         fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0); GLES30.glFlush()
         frames[if (band) 1 else 0]++
