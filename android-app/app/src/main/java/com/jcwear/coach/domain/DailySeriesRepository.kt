@@ -181,7 +181,8 @@ fun buildDaySeries(
         )
         val readiness = readinessParts?.score
         val scoreHrv = day.scoreHrvMs
-        val recoveryParts = if (scoreHrv != null && day.rhrBpm != null) recoveryParts(scoreHrv, day.rhrBpm) else null
+        val recoveryParts = if (scoreHrv != null && day.rhrBpm != null) recoveryParts(scoreHrv, day.rhrBpm,
+            prior30.mapNotNull { p -> p.hrvMs?.let { h -> p.rhrBpm?.let { h to it } } }) else null
         val strain100 = day.strain100
         val dailyParts = if (readiness != null && sleepScore != null && strain100 != null) dailyParts(readiness, sleepScore, strain100) else null
         day.copy(

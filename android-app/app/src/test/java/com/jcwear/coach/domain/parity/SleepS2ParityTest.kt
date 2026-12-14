@@ -27,8 +27,8 @@ class SleepS2ParityTest {
 
     @Test
     fun theDesignedBadNightsGetTheirScores() {
-        // VP1, ST1, BD2: haze 70, illness 56, very poor 42, storm 40 (the old formula gave 82–88 and 72–73)
-        val want = listOf(70, 56, 42, 40)
+        // VP1, ST1, BD2: haze 70, illness 56, very poor 42, storm 40 at S2; SR2's stricter targets: 55, 44, 25, 22
+        val want = listOf(55, 44, 25, 22)
         assertEquals(want, Fixtures.tsv("sleep_s2.tsv").takeLast(4).map { it.i("s2") })
     }
 

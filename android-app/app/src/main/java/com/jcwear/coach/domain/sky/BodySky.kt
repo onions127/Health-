@@ -65,7 +65,7 @@ data class BodySkyResult(
  */
 object BodySky {
     object T {
-        val fogSleepScore = 78.0 to 50.0      // no fog at 78+, full valley fog at 50 or under
+        val fogSleepScore = 65.0 to 30.0      // no fog at 65+, full valley fog at 30 or under (SR2: as often as at S2's 78 / 50)
         val fogDeficitMin = 20.0 to 100.0     // minutes under the usual: no fog at 20, full at 100
         val fogHours = doubleArrayOf(5.0, 7.0, 10.5, 12.0)
         val hrvLow = 0.0 to -1.6              // HRV in half-band units (0 = bottom of normal): streaks from 0, veil by -1.6

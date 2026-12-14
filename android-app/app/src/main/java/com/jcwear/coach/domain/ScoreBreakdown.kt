@@ -98,13 +98,27 @@ fun partsFor(metricId: String, day: DayMetrics): ScoreBreakdown? = when (metricI
     else -> null
 }
 
-fun recoveryParts(hrv: Double, rhr: Double) = ScoreBreakdown(
-    listOf(
-        ScorePart("HRV ${hrv.roundToInt()} ms × 0.92", 0.92, hrv, PartUnit.POINTS),
-        ScorePart("Resting HR: (90 − ${rhr.roundToInt()}) × 0.72", 0.72, 90 - rhr, PartUnit.POINTS)
-    ),
-    basis = "HRV and resting HR, today"
-)
+/**
+ * Recovery against your last 30 days (SR2, 2026-12-14; was 0.92 × HRV + 0.72 × (90 − RHR), which scored a resting HR
+ * 11 over normal 98): 70 + 12 × HRV z (ln HRV, SD at least 0.08) − 8 × resting HR z (SD at least 2 bpm).
+ * [prior] = (HRV, resting HR) of the days before; null under [MIN_READINESS_BASE_DAYS]. Same as scores.js `recovery`.
+ */
+fun recoveryParts(hrv: Double, rhr: Double, prior: List<Pair<Double, Double>>): ScoreBreakdown? {
+    if (prior.size < MIN_READINESS_BASE_DAYS) return null
+    fun meanSd(v: List<Double>): Pair<Double, Double> { val m = v.average(); return m to kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size) }
+    val (mh, sh) = meanSd(prior.map { kotlin.math.ln(it.first) })
+    val (mr, sr) = meanSd(prior.map { it.second })
+    val hrvPts = 12 * (kotlin.math.ln(hrv) - mh) / maxOf(sh, 0.08)
+    val rhrPts = -8 * (rhr - mr) / maxOf(sr, 2.0)
+    return ScoreBreakdown(
+        listOf(
+            ScorePart("Your normal day", 1.0, 70.0, PartUnit.POINTS),
+            ScorePart("HRV ${hrv.roundToInt()} ms", 1.0, hrvPts, PartUnit.POINTS, detail = "your average ${kotlin.math.exp(mh).roundToInt()} ms"),
+            ScorePart("Resting HR ${rhr.roundToInt()}", 1.0, rhrPts, PartUnit.POINTS, detail = "your average ${mr.roundToInt()}")
+        ),
+        basis = "HRV and resting HR against your last ${prior.size} days"
+    )
+}
 
 fun dailyParts(readiness: Int, sleepScore: Int, strain100: Int) = ScoreBreakdown(
     listOf(

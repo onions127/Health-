@@ -92,8 +92,8 @@ class SleepLabelsTest {
     fun lightOnlyNightDropsRestorativeAndReweights() {
         val light = night("2026-11-11T23:00:00", List(450) { J2208Protocol.STAGE_LIGHT })
         assertFalse(light.stagesAvailable)
-        // duration 100, efficiency 100, regularity 100 (no history), timing 100 -> 100, not 80.
-        assertEquals(100, SleepAndReadinessEngine.sleepScore(light, emptyList()))
+        // SR2: duration 71 (7h30), efficiency 100, regularity 100 (no history), timing 100 -> 86, not 80 with restorative 0.
+        assertEquals(86, SleepAndReadinessEngine.sleepScore(light, emptyList()))
         val late = night("2026-11-12T03:15:00", List(450) { J2208Protocol.STAGE_LIGHT })
         assertTrue(SleepAndReadinessEngine.sleepScore(late, emptyList()) <= 70)
     }

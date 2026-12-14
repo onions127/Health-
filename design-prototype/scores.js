@@ -18,9 +18,12 @@
   //  Deep + REM: 100 at 38%, 0 at 20% (the app: 0 at 0%). Under 15% is the band's light-only run: 50 (SR1, 2026-12-14).
   //  Efficiency: 100 at 95%, 0 at 75% (the app: the raw %, so a broken 78% night earned 78).
   function sleepS2(n) {
-    const p = [['Duration', 0.40, clamp((n.min - 270) / 180 * 100, 0, 100)], ['Deep + REM share', 0.20, n.share < 0.15 ? 50 : clamp((n.share - 0.20) / 0.18 * 100, 0, 100)],
-      ['Efficiency', 0.10, clamp((n.eff - 75) / 20 * 100, 0, 100)], ['Regular timing', 0.15, clamp((180 - n.off) / 150 * 100, 0, 100)],
-      ['Asleep by 02:00', 0.15, clamp((960 - n.onset) / 120 * 100, 0, 100)]];
+    // SR2 (2026-12-14, the user: "too stable"): stricter targets, so an ordinary night no longer tops every part.
+    //  Duration 0 at 5h00 → 100 at 8h30; efficiency 0 at 85% → 100 at 99%; regular within 15 min → 0 at 2 h off;
+    //  asleep by midnight → 0 at 03:00. Real S21 nights: mean 82 → 68, nights of 95+ 16 → 3 of 55.
+    const p = [['Duration', 0.40, clamp((n.min - 300) / 210 * 100, 0, 100)], ['Deep + REM share', 0.20, n.share < 0.15 ? 50 : clamp((n.share - 0.20) / 0.18 * 100, 0, 100)],
+      ['Efficiency', 0.10, clamp((n.eff - 85) / 14 * 100, 0, 100)], ['Regular timing', 0.15, clamp((120 - n.off) / 105 * 100, 0, 100)],
+      ['Asleep by midnight', 0.15, clamp((900 - n.onset) / 180 * 100, 0, 100)]];
     return finish(p, n.onset >= 900 ? 70 : 100);
   }
 
@@ -40,7 +43,15 @@
     return { score, pts, far };
   }
 
-  const recovery = (hrv, rhr) => clamp(Math.round(hrv * 0.92 + (90 - rhr) * 0.72), 0, 100);
+  // SR2 (2026-12-14): recovery against your last 30 days, not fixed numbers (a resting HR 11 over normal scored 98).
+  //  70 + 12 × HRV z (on ln HRV, SD at least 0.08) − 8 × resting HR z (SD at least 2 bpm). Null under 3 days of history.
+  function recovery(hrv, rhr, prior) {
+    const ph = prior.filter((x) => x.hrv != null && x.rhr != null);
+    if (hrv == null || rhr == null || ph.length < 3) return null;
+    const ms = (v) => { const m = v.reduce((s, x) => s + x, 0) / v.length; return [m, Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / v.length)]; };
+    const [mh, sh] = ms(ph.map((x) => Math.log(x.hrv))), [mr, sr] = ms(ph.map((x) => x.rhr));
+    return clamp(Math.round(70 + 12 * (Math.log(hrv) - mh) / Math.max(sh, 0.08) - 8 * (rhr - mr) / Math.max(sr, 2)), 0, 100);
+  }
   const daily = (ready, sleep, strain) => Math.round(ready * 0.42 + sleep * 0.36 + strain * 0.22);
 
   // "Your normal" (MetricInsights.baseline): mean of the 30 days before, ± max(SD, the metric's floor; 3 for scores).

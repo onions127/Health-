@@ -16,7 +16,7 @@
 
   // Thresholds (B1). Illness: both skin temperature and resting HR above the person's own baseline.
   const T = {
-    fogSleepScore: [78, 50],        // sleep score: no fog at 78+, full valley fog at 50 or under
+    fogSleepScore: [65, 30],        // sleep score: no fog at 65+, full valley fog at 30 or under (SR2: as often as at S2's 78 / 50)
     fogDeficitMin: [20, 100],       // minutes under the usual: no fog at 20, full fog at 100
     fogHours: [5, 7, 10.5, 12],     // fog appears from first light (5-7) and is gone by noon, thinning from 10:30
     hrvLow: [0, -1.6],              // HRV against the normal band, in half-band units (0 = at the bottom of normal): streaks from 0, veil by -1.6

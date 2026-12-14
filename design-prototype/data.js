@@ -177,7 +177,7 @@
     d.readiness = r.score;
     d.readinessParts = r.pts;
     d.readyBase = { hrv: Math.round(base.hrv), rhr: Math.round(base.rhr), tempDelta: td, tempFar: r.far };
-    d.recovery = SC.recovery(d.hrv, d.rhr);
+    d.recovery = SC.recovery(d.hrv, d.rhr, p30);
     d.dailyScore = SC.daily(d.readiness, d.sleepScore, d.strain);
   });
 
