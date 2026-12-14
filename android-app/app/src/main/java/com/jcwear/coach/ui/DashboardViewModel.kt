@@ -59,6 +59,11 @@ class DashboardViewModel(
 
     fun refresh() = refreshTick.update { it + 1 }
 
+    /** CK1: stores the morning's check-in and reloads, so the sleep score and readiness take it at once. */
+    fun saveCheckIn(date: LocalDate, c: com.jcwear.coach.domain.CheckIn) {
+        viewModelScope.launch(Dispatchers.IO) { if (database.putCheckIn(date, c)) refresh() }
+    }
+
     /** A metric page's Today range (MD2, MD4): today's readings from the band's timed records; null for a metric without them. */
     suspend fun dayReadings(metricId: String, days: List<DayMetrics>): com.jcwear.coach.domain.DayReadings.Day? = withContext(Dispatchers.IO) {
         val day = days.lastOrNull() ?: return@withContext null

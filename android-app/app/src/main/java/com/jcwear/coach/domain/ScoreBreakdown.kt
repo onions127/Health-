@@ -48,7 +48,9 @@ const val MIN_READINESS_BASE_DAYS = 3
  */
 fun readinessParts(
     hrv: Double?, rhr: Double?, hrvBase: Double?, rhrBase: Double?,
-    sleepScore: Int?, spo2: Double?, tempDelta: Double?, hrvNote: String? = null
+    sleepScore: Int?, spo2: Double?, tempDelta: Double?, hrvNote: String? = null,
+    /** CK1: the morning's felt overall and soreness, 0-100 ([CheckIn.feelValue]); a 15% part when answered. */
+    feel: Double? = null
 ): ScoreBreakdown? {
     if (hrv == null || rhr == null || hrvBase == null || rhrBase == null) return null
     val parts = mutableListOf(
@@ -74,6 +76,8 @@ fun readinessParts(
             ).joinToString(" · ")
         )
     } else ScorePart("Blood oxygen and skin temp", 0.0, 0.0, counted = false)
+    parts += if (feel != null) ScorePart("How you feel", 0.15, feel, detail = "Your morning check-in")
+    else ScorePart("How you feel", 0.0, 0.0, counted = false)
     return ScoreBreakdown(
         parts, basis = "HRV, resting HR, sleep and vitals",
         divisor = parts.filter { it.counted }.sumOf { it.weight }, floor = 1
@@ -127,4 +131,9 @@ fun dailyParts(readiness: Int, sleepScore: Int, strain100: Int) = ScoreBreakdown
         ScorePart("Strain", 0.22, strain100.toDouble())
     ),
     basis = "Readiness, sleep and strain"
+)
+
+/** CK1: the morning's felt sleep quality (0-100) as a 20% part; the band's parts share the other 80%. Unchanged without it. */
+fun ScoreBreakdown.withSleepFelt(felt: Double?): ScoreBreakdown = if (felt == null) this else copy(
+    parts = parts.map { it.copy(weight = it.weight * 0.8) } + ScorePart("How you slept", 0.20, felt, detail = "Your morning check-in")
 )

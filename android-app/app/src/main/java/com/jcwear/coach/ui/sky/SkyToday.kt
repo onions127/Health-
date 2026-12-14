@@ -2,7 +2,9 @@ package com.jcwear.coach.ui.sky
 
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,8 +101,13 @@ internal fun BoxScope.SkyTodayPage(
     val (pageH, statusH, navH, headerH) = frame
     // LT1 B: compact tiles while a card sits on the lip, and whenever the full tiles would run under the tab bar (a phone
     // shorter than the boards' 915 dp frame, e.g. the S21 at 360 x 780 dp)
-    val full = pageH * SkyShapes.LIP + 104.dp + 212.dp + 84.dp + SkyShapes.Gap * 3 + (if (m.lip != null) 64.dp + SkyShapes.Gap else 0.dp)
-    val compact = m.lip != null || full > pageH - navH
+    // CK1 B: the felt check-in, one question at a time, on today's page until all three are answered or skipped
+    val saveCheckIn = LocalCheckIn.current
+    val today = days.lastOrNull()
+    val checkIn = today?.takeIf { lookingBackFrom == null && saveCheckIn != null && it.hasData && it.checkIn?.done != true }
+    val full = pageH * SkyShapes.LIP + 104.dp + 212.dp + 84.dp + SkyShapes.Gap * 3 + (if (m.lip != null) 64.dp + SkyShapes.Gap else 0.dp) +
+        (if (checkIn != null) CHECK_IN_H + SkyShapes.Gap else 0.dp)
+    val compact = m.lip != null || checkIn != null || full > pageH - navH
     Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = navH + SkyShapes.Gap)) {
             // the hero: the number scrolls off; its word and detail fade over the first 90 CSS px (SC1). Tap the sky to explain it (D4)
@@ -117,6 +124,7 @@ internal fun BoxScope.SkyTodayPage(
             }
             Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
                 m.lip?.let { LipCard(it, look) { when (it.kind) { TodayModel.LipKind.SYNC -> onRetrySync(); TodayModel.LipKind.ILLNESS -> explain = true; TodayModel.LipKind.CHECK -> onStartCheck() } } }
+                checkIn?.let { d -> CheckInCard(d.checkIn ?: com.jcwear.coach.domain.CheckIn(), look) { saveCheckIn?.invoke(d.date, it) } }
                 // BD4: a past day's week carries each day's sky
                 WeekStrip(m.week, look, lookingBackFrom?.let { _ -> (6 downTo 0).map { k -> com.jcwear.coach.domain.CalendarPage.glyph(days, days.last().date.minusDays(k.toLong())) } }) { onOpenMetric("readiness") }
                 Tiles(m, compact, look, onOpenMetric)
@@ -356,3 +364,41 @@ private fun GearButton(look: SkyGlassLook, onClick: () -> Unit) {
         }
     }
 }
+
+/** CK1: saves a day's check-in; provided by MainDashboardScreen. Null in previews and tests: no card. */
+val LocalCheckIn = androidx.compose.runtime.staticCompositionLocalOf<((java.time.LocalDate, com.jcwear.coach.domain.CheckIn) -> Unit)?> { null }
+
+private val CHECK_IN_H = 118.dp
+
+/** CK1 B: the next unanswered question (sleep, soreness, overall), its words as 48 dp pills, Skip; a tap saves and moves on. */
+@Composable
+private fun CheckInCard(c: com.jcwear.coach.domain.CheckIn, look: SkyGlassLook, onSave: (com.jcwear.coach.domain.CheckIn) -> Unit) {
+    val now = System.currentTimeMillis()
+    val (n, q, words, put) = when {
+        c.sleep == null -> Quad(1, "How did you sleep?", com.jcwear.coach.domain.CheckIn.SLEEP_WORDS) { i: Int -> c.copy(sleep = i, atMs = now) }
+        c.sore == null -> Quad(2, "Any soreness?", com.jcwear.coach.domain.CheckIn.SORE_WORDS) { i: Int -> c.copy(sore = i, atMs = now) }
+        else -> Quad(3, "How do you feel overall?", com.jcwear.coach.domain.CheckIn.FEEL_WORDS) { i: Int -> c.copy(feel = i, atMs = now) }
+    }
+    GlassCard(Modifier.fillMaxWidth().height(CHECK_IN_H), padding = PaddingValues(start = 16.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(q, style = SkyType.Body, modifier = Modifier.weight(1f), maxLines = 1)
+                Text("$n of 3 · Skip", style = SkyType.Label, color = look.ink.secondary,
+                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Skip this question") { onSave(put(com.jcwear.coach.domain.CheckIn.SKIPPED)) }
+                        .padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                words.forEachIndexed { i, w ->
+                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
+                        .border(1.5.dp, look.ink.primary.copy(alpha = .3f), RoundedCornerShape(24.dp))
+                        .clickable(role = Role.Button, onClickLabel = w) { onSave(put(i)) }, contentAlignment = Alignment.Center) {
+                        Text(w, style = SkyType.Label, color = look.ink.primary, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

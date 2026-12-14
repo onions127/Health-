@@ -101,6 +101,7 @@ class LocalHealthDatabase(private val appContext: Context) :
         addUploadedColumns(db)
         createSleepLabels(db)
         createV5Tables(db)
+        createCheckIns(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -108,6 +109,7 @@ class LocalHealthDatabase(private val appContext: Context) :
         if (oldVersion < 4) createSleepLabels(db)
         if (oldVersion < 5) createV5Tables(db)
         if (oldVersion < 6) addAwakeColumn(db)
+        if (oldVersion < 7) createCheckIns(db)
     }
 
     /** v6 (W2): awake periods inside an edited night, "onset/wake;onset/wake" in ISO offset time. Checked first: v4 creates it, and a v6 -> v5 -> v6 round trip keeps it. */
@@ -116,6 +118,39 @@ class LocalHealthDatabase(private val appContext: Context) :
             generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "awake" }
         }
         if (!has) db.execSQL("ALTER TABLE sleep_labels ADD COLUMN awake TEXT NOT NULL DEFAULT ''")
+    }
+
+    /** v7 (CK1): one felt check-in per local date; answers are word indexes, -1 skipped, NULL not asked. Not a history table. */
+    private fun createCheckIns(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS check_ins (date TEXT PRIMARY KEY, sleep INTEGER, sore INTEGER, feel INTEGER, at INTEGER NOT NULL)")
+    }
+
+    /** Stores [date]'s check-in, replacing any earlier one that day. False (and a log line) if the write failed. */
+    fun putCheckIn(date: LocalDate, c: com.jcwear.coach.domain.CheckIn): Boolean = try {
+        val cv = ContentValues().apply {
+            put("date", date.toString()); put("sleep", c.sleep); put("sore", c.sore); put("feel", c.feel); put("at", c.atMs)
+        }
+        writableDatabase.insertWithOnConflict("check_ins", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+    } catch (e: SQLiteException) {
+        Log.e(TAG, "check_in_save_failed date=$date db_version=$DB_VERSION", e)
+        false
+    }
+
+    /** Throws SQLiteException on a failed read, like [getAllMorningChecks]. */
+    fun getAllCheckIns(): Map<LocalDate, com.jcwear.coach.domain.CheckIn> = try {
+        val out = linkedMapOf<LocalDate, com.jcwear.coach.domain.CheckIn>()
+        readableDatabase.rawQuery("SELECT date, sleep, sore, feel, at FROM check_ins", null).use { c ->
+            fun int(i: Int) = if (c.isNull(i)) null else c.getInt(i)
+            while (c.moveToNext()) {
+                runCatching { LocalDate.parse(c.getString(0)) to com.jcwear.coach.domain.CheckIn(int(1), int(2), int(3), c.getLong(4)) }
+                    .onSuccess { out[it.first] = it.second }
+                    .onFailure { Log.w(TAG, "Skipping bad check-in: ${it.message}") }
+            }
+        }
+        out
+    } catch (e: SQLiteException) {
+        Log.e(TAG, "new_tables_read_failed table=check_ins db_version=$DB_VERSION", e)
+        throw e
     }
 
     /** No-op so a rollback (v5 -> v4) keeps working. Rolling back below v4 can't be helped: see the S1 checklist. */
@@ -685,7 +720,7 @@ class LocalHealthDatabase(private val appContext: Context) :
 
     companion object {
         private const val TAG = "LocalHealthDatabase"
-        const val DB_VERSION = 6
+        const val DB_VERSION = 7
         const val BUNDLED_HISTORY_ASSET = "jcwear_local_health.db"
 
         /** Local column -> server field name, where they differ. */

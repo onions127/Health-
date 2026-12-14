@@ -24,8 +24,14 @@
     const p = [['Duration', 0.40, clamp((n.min - 300) / 210 * 100, 0, 100)], ['Deep + REM share', 0.20, n.share < 0.15 ? 50 : clamp((n.share - 0.20) / 0.18 * 100, 0, 100)],
       ['Efficiency', 0.10, clamp((n.eff - 85) / 14 * 100, 0, 100)], ['Regular timing', 0.15, clamp((120 - n.off) / 105 * 100, 0, 100)],
       ['Asleep by midnight', 0.15, clamp((900 - n.onset) / 180 * 100, 0, 100)]];
+    // CK1: the morning's felt sleep quality (n.felt, 0-100) is a 20% part; the band's parts share the other 80%
+    if (n.felt != null) { p.forEach((x) => { x[1] *= 0.8; }); p.push(['How you slept', 0.20, n.felt]); }
     return finish(p, n.onset >= 900 ? 70 : 100);
   }
+
+  // CK1 (2026-12-14): the felt check-in's words and values (domain/CheckIn.kt)
+  const CHECKIN = { sleep: [['Poor', 0], ['Restless', 25], ['OK', 55], ['Good', 80], ['Great', 100]],
+    sore: [['None', 100], ['A little', 75], ['Sore', 40], ['Very sore', 10]], feel: [['Drained', 0], ['Low', 25], ['OK', 55], ['Good', 80], ['Great', 100]] };
 
   function finish(p, cap) {
     return { score: Math.min(cap, Math.round(p.reduce((s, x) => s + x[1] * x[2], 0))), parts: p.map((x) => [x[0], x[1] * x[2]]) };
@@ -37,6 +43,8 @@
     const far = Math.abs(b.tempDelta) > 0.5;
     const ex = [0.40 * clamp(75 + (b.hrv / Math.max(1, base.hrv) - 1) * 125, 20, 100), 0.25 * clamp(78 + (base.rhr - b.rhr) * 4.5, 20, 100),
       0.25 * b.sleepScore, 0.10 * clamp(95 - (far ? 25 : 0) - (b.spo2 < 95 ? (95 - b.spo2) * 8 : 0), 20, 100)];
+    // CK1: b.feel (0-100: overall 60%, soreness 40%) is a 15% part; the weights present are scaled back to 100% (as the app)
+    if (b.feel != null) { ex.push(0.15 * b.feel); ex.forEach((x, k) => { ex[k] = x / 1.15; }); }
     const score = Math.round(ex.reduce((s, x) => s + x, 0)), pts = ex.map(Math.floor);
     let left = score - pts.reduce((s, x) => s + x, 0);
     ex.map((e, k) => [e - pts[k], k]).sort((a, c) => c[0] - a[0]).forEach(([, k]) => { if (left > 0) { pts[k]++; left--; } });
@@ -73,7 +81,7 @@
   // Which sleep score the prototype runs: S2 unless ?sleep=app.
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('sleep') : null;
   const SLEEP = q === 'app' ? 'app' : 's2';
-  const api = { BAD_NIGHTS, sleepApp, sleepS2, sleep: SLEEP === 'app' ? sleepApp : sleepS2, SLEEP, readiness, recovery, daily, normal };
+  const api = { CHECKIN, BAD_NIGHTS, sleepApp, sleepS2, sleep: SLEEP === 'app' ? sleepApp : sleepS2, SLEEP, readiness, recovery, daily, normal };
   root.SCORES = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

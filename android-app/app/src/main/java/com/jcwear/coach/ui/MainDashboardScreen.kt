@@ -215,7 +215,7 @@ fun MainDashboardScreen(
     // Coach and backup get real days only, newest first.
     val recentReal = days.filter { it.hasData }.reversed().take(30)
 
-    CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits)) {
+    CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits), com.jcwear.coach.ui.sky.LocalCheckIn provides viewModel::saveCheckIn) {
     WeightLogScope(viewModel, days, settings.weightKg) {
     // Coach: a question goes to the repository with the last 14 real days; the answer (Claude, or the offline fallback) follows
     val askCoach: (String) -> Unit = askCoach@{ question ->

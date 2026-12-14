@@ -27,6 +27,8 @@ data class DayMetrics(
     val hrvMs: Double? = null,
     /** That day's stored 60-second check (R1), if one was done. */
     val morningCheck: MorningCheck? = null,
+    /** That morning's felt check-in (CK1), if any question was answered or skipped. */
+    val checkIn: CheckIn? = null,
     val rhrBpm: Double? = null,
     val spo2Pct: Double? = null,
     /** R3: the day's average wrist skin temperature. */
@@ -69,7 +71,7 @@ class DailySeriesRepository(private val db: LocalHealthDatabase) {
     fun load(today: LocalDate, heightCm: Double? = null, profileWeightKg: Double? = null): List<DayMetrics> = buildDaySeries(
         db.getAllSleepBlocks(), db.getAllHrvRecords(), db.getAllHrRecords(),
         db.getAllSpo2Records(), db.getAllTempRecords(), db.getAllStepRecords(),
-        today, db.getAllMorningChecks(), heightCm, profileWeightKg, db.getAllSleepLabels(), db.getAllWeightLogs()
+        today, db.getAllMorningChecks(), heightCm, profileWeightKg, db.getAllSleepLabels(), db.getAllWeightLogs(), db.getAllCheckIns()
     )
 }
 
@@ -89,7 +91,8 @@ fun buildDaySeries(
     heightCm: Double? = null,
     weightKg: Double? = null,
     sleepLabels: List<SleepLabel> = emptyList(),
-    weightLogs: Map<LocalDate, WeightLog> = emptyMap()
+    weightLogs: Map<LocalDate, WeightLog> = emptyMap(),
+    checkIns: Map<LocalDate, CheckIn> = emptyMap()
 ): List<DayMetrics> {
     val logsByDate = java.util.TreeMap(weightLogs)
     fun <T> byDate(items: List<T>, time: (T) -> String, ok: (T) -> Boolean) = items
@@ -153,7 +156,8 @@ fun buildDaySeries(
             caloriesKcal = kcal?.first,
             caloriesEstimated = kcal?.second == true,
             strain = strain,
-            weightLog = weightLogs[d]
+            weightLog = weightLogs[d],
+            checkIn = checkIns[d]
         )
     }
 
@@ -164,7 +168,7 @@ fun buildDaySeries(
         val sleepParts = day.sleep?.let { s ->
             SleepAndReadinessEngine.sleepScoreParts(
                 s, prior14.mapNotNull { p -> p.sleep?.let { SleepAndReadinessEngine.minutesFromNoon(SleepAndReadinessEngine.midpoint(it).toLocalTime()) } }
-            )
+            ).withSleepFelt(day.checkIn?.sleepValue)
         }
         val sleepScore = sleepParts?.score
         val todayTemp = tempDayAvg[day.date]
@@ -177,7 +181,8 @@ fun buildDaySeries(
             hrvBase = prior30.mapNotNull { it.hrvMs }.takeIf { it.size >= MIN_READINESS_BASE_DAYS }?.average(),
             rhrBase = prior30.mapNotNull { it.rhrBpm }.takeIf { it.size >= MIN_READINESS_BASE_DAYS }?.average(),
             sleepScore = sleepScore, spo2 = day.spo2Pct, tempDelta = tempDelta,
-            hrvNote = day.morningCheck?.let { if (it.estimated) "morning check, estimated" else "morning check" }
+            hrvNote = day.morningCheck?.let { if (it.estimated) "morning check, estimated" else "morning check" },
+            feel = day.checkIn?.feelValue
         )
         val readiness = readinessParts?.score
         val scoreHrv = day.scoreHrvMs
