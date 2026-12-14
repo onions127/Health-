@@ -23,6 +23,22 @@ class CheckInTest {
     }
 
     @Test
+    fun sickAsksHowSickAndCapsReadiness() {
+        val sick = CheckIn(sleep = 2, sore = 0, feel = CheckIn.SICK)
+        assertFalse(sick.done)                                     // "How sick?" still to ask
+        assertEquals(64, sick.readinessCap)                        // counts as Mild until answered
+        val bad = sick.copy(sick = 2)
+        assertTrue(bad.done)
+        assertEquals(34, bad.readinessCap)
+        assertEquals(.6 * 0 + .4 * 100, bad.feelValue!!, 1e-9)
+        assertEquals("Slept: OK · Not sore · Sick (bad)", bad.summary())
+        val b = readinessParts(70.0, 50.0, 60.0, 55.0, 95, 98.0, 0.0, feel = bad.feelValue, cap = bad.readinessCap)!!
+        assertEquals(34, b.score)
+        assertNull(CheckIn(feel = 3).readinessCap)
+        assertEquals("Feeling good", CheckIn(feel = 3).feelSummary())
+    }
+
+    @Test
     fun feltSleepIsATwentyPercentPart() {
         val band = SleepAndReadinessEngine.sleepScoreParts(480.0, .40, 99.0, 0.0, 700, true, 14)
         assertEquals(band, band.withSleepFelt(null))

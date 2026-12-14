@@ -168,7 +168,7 @@ fun buildDaySeries(
         val sleepParts = day.sleep?.let { s ->
             SleepAndReadinessEngine.sleepScoreParts(
                 s, prior14.mapNotNull { p -> p.sleep?.let { SleepAndReadinessEngine.minutesFromNoon(SleepAndReadinessEngine.midpoint(it).toLocalTime()) } }
-            ).withSleepFelt(day.checkIn?.sleepValue)
+            ).withSleepFelt(day.checkIn?.sleepValue, CheckIn.word(CheckIn.SLEEP_WORDS, day.checkIn?.sleep))
         }
         val sleepScore = sleepParts?.score
         val todayTemp = tempDayAvg[day.date]
@@ -182,7 +182,8 @@ fun buildDaySeries(
             rhrBase = prior30.mapNotNull { it.rhrBpm }.takeIf { it.size >= MIN_READINESS_BASE_DAYS }?.average(),
             sleepScore = sleepScore, spo2 = day.spo2Pct, tempDelta = tempDelta,
             hrvNote = day.morningCheck?.let { if (it.estimated) "morning check, estimated" else "morning check" },
-            feel = day.checkIn?.feelValue
+            feel = day.checkIn?.feelValue, cap = day.checkIn?.readinessCap,
+            feelDetail = day.checkIn?.feelSummary()?.takeIf { it.isNotEmpty() }?.let { "You said: $it" }
         )
         val readiness = readinessParts?.score
         val scoreHrv = day.scoreHrvMs

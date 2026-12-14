@@ -101,10 +101,10 @@ internal fun BoxScope.SkyTodayPage(
     val (pageH, statusH, navH, headerH) = frame
     // LT1 B: compact tiles while a card sits on the lip, and whenever the full tiles would run under the tab bar (a phone
     // shorter than the boards' 915 dp frame, e.g. the S21 at 360 x 780 dp)
-    // CK1 B: the felt check-in, one question at a time, on today's page until all three are answered or skipped
+    // CK1 B: the felt check-in, one question at a time, on today's page; then its answers with Change (CK2)
     val saveCheckIn = LocalCheckIn.current
     val today = days.lastOrNull()
-    val checkIn = today?.takeIf { lookingBackFrom == null && saveCheckIn != null && it.hasData && it.checkIn?.done != true }
+    val checkIn = today?.takeIf { lookingBackFrom == null && saveCheckIn != null && it.hasData }   // folds to a summary once done (CK2)
     val full = pageH * SkyShapes.LIP + 104.dp + 212.dp + 84.dp + SkyShapes.Gap * 3 + (if (m.lip != null) 64.dp + SkyShapes.Gap else 0.dp) +
         (if (checkIn != null) CHECK_IN_H + SkyShapes.Gap else 0.dp)
     val compact = m.lip != null || checkIn != null || full > pageH - navH
@@ -369,36 +369,77 @@ private fun GearButton(look: SkyGlassLook, onClick: () -> Unit) {
 val LocalCheckIn = androidx.compose.runtime.staticCompositionLocalOf<((java.time.LocalDate, com.jcwear.coach.domain.CheckIn) -> Unit)?> { null }
 
 private val CHECK_IN_H = 118.dp
+private typealias CI = com.jcwear.coach.domain.CheckIn
 
-/** CK1 B: the next unanswered question (sleep, soreness, overall), its words as 48 dp pills, Skip; a tap saves and moves on. */
+/**
+ * CK1 B / CK2: the next unanswered question (sleep, soreness, overall, then "How sick?" after Sick) as 48 dp word pills with
+ * Skip; a tap saves and moves on. Once all are answered: one line of answers with Change, which shows every question with
+ * its answer picked (a tap saves) until Done.
+ */
 @Composable
-private fun CheckInCard(c: com.jcwear.coach.domain.CheckIn, look: SkyGlassLook, onSave: (com.jcwear.coach.domain.CheckIn) -> Unit) {
+private fun CheckInCard(c: CI, look: SkyGlassLook, onSave: (CI) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
-    val (n, q, words, put) = when {
-        c.sleep == null -> Quad(1, "How did you sleep?", com.jcwear.coach.domain.CheckIn.SLEEP_WORDS) { i: Int -> c.copy(sleep = i, atMs = now) }
-        c.sore == null -> Quad(2, "Any soreness?", com.jcwear.coach.domain.CheckIn.SORE_WORDS) { i: Int -> c.copy(sore = i, atMs = now) }
-        else -> Quad(3, "How do you feel overall?", com.jcwear.coach.domain.CheckIn.FEEL_WORDS) { i: Int -> c.copy(feel = i, atMs = now) }
-    }
-    GlassCard(Modifier.fillMaxWidth().height(CHECK_IN_H), padding = PaddingValues(start = 16.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
+    val qs = listOfNotNull(
+        CheckInQ("How did you sleep?", CI.SLEEP_WORDS, c.sleep) { i: Int -> c.copy(sleep = i, atMs = now) },
+        CheckInQ("Any soreness?", CI.SORE_WORDS, c.sore) { i: Int -> c.copy(sore = i, atMs = now) },
+        CheckInQ("How do you feel overall?", CI.FEEL_WORDS, c.feel) { i: Int -> c.copy(feel = i, sick = if (i == CI.SICK) c.sick else null, atMs = now) },
+        if (c.isSick) CheckInQ("How sick?", CI.SICK_WORDS, c.sick) { i: Int -> c.copy(sick = i, atMs = now) } else null
+    )
+    GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(start = 16.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(q, style = SkyType.Body, modifier = Modifier.weight(1f), maxLines = 1)
-                Text("$n of 3 · Skip", style = SkyType.Label, color = look.ink.secondary,
-                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Skip this question") { onSave(put(com.jcwear.coach.domain.CheckIn.SKIPPED)) }
-                        .padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                words.forEachIndexed { i, w ->
-                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
-                        .border(1.5.dp, look.ink.primary.copy(alpha = .3f), RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button, onClickLabel = w) { onSave(put(i)) }, contentAlignment = Alignment.Center) {
-                        Text(w, style = SkyType.Label, color = look.ink.primary, maxLines = 1)
+            when {
+                editing -> {
+                    qs.forEach { q -> Text(q.title, style = SkyType.Body, modifier = Modifier.padding(top = 10.dp)); WordPills(q.words, q.picked, look) { onSave(q.put(it)) } }
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) { GlassButton("Done", look) { editing = false } }
+                }
+                !c.done -> {
+                    val n = qs.indexOfFirst { it.picked == null }; val q = qs[n]
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(q.title, style = SkyType.Body, modifier = Modifier.weight(1f), maxLines = 1)
+                        QuietAction("${n + 1} of ${qs.size} · Skip", "Skip this question", look) { onSave(q.put(CI.SKIPPED)) }
                     }
+                    WordPills(q.words, null, look) { onSave(q.put(it)) }
+                }
+                else -> Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("This morning", style = SkyType.Label, color = look.ink.secondary)
+                        Text(c.summary(), style = SkyType.Body, maxLines = 2)
+                    }
+                    QuietAction("Change", "Change your answers", look) { editing = true }
                 }
             }
         }
     }
 }
 
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+private class CheckInQ(val title: String, val words: List<String>, val picked: Int?, val put: (Int) -> CI)
+
+@Composable
+private fun QuietAction(label: String, a11y: String, look: SkyGlassLook, onClick: () -> Unit) =
+    Text(label, style = SkyType.Label, color = look.ink.secondary,
+        modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick).padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically))
+
+/** Word pills, 48 dp; more than five words go in rows of three. The picked one is solid (blue by day, the white pill at night). */
+@Composable
+private fun WordPills(words: List<String>, picked: Int?, look: SkyGlassLook, onPick: (Int) -> Unit) {
+    val pill = look.night || look.good == SkyColors.GoodDusk
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        words.indices.chunked(if (words.size > 5) 3 else words.size).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    val on = i == picked
+                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
+                        .then(if (on) Modifier.drawBehind { drawRect(if (pill) SkyColors.ButtonPill else SkyColors.ButtonBlue) }
+                              else Modifier.border(1.5.dp, look.ink.primary.copy(alpha = .3f), RoundedCornerShape(24.dp)))
+                        .clickable(role = Role.Button, onClickLabel = words[i]) { onPick(i) }
+                        .semantics { selected = on }, contentAlignment = Alignment.Center) {
+                        Text(words[i], style = SkyType.Label, maxLines = 1,
+                            color = if (on) (if (pill) SkyColors.ButtonPillInk else SkyColors.InkNightPrimary) else look.ink.primary)
+                    }
+                }
+            }
+        }
+    }
+}

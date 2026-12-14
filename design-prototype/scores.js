@@ -31,7 +31,8 @@
 
   // CK1 (2026-12-14): the felt check-in's words and values (domain/CheckIn.kt)
   const CHECKIN = { sleep: [['Poor', 0], ['Restless', 25], ['OK', 55], ['Good', 80], ['Great', 100]],
-    sore: [['None', 100], ['A little', 75], ['Sore', 40], ['Very sore', 10]], feel: [['Drained', 0], ['Low', 25], ['OK', 55], ['Good', 80], ['Great', 100]] };
+    sore: [['None', 100], ['A little', 75], ['Sore', 40], ['Very sore', 10]], feel: [['Drained', 0], ['Low', 25], ['OK', 55], ['Good', 80], ['Great', 100], ['Sick', 0]],
+    sick: [['Mild', 64], ['Moderate', 49], ['Bad', 34]] };   // CK2: Sick asks how sick; the number is the readiness cap
 
   function finish(p, cap) {
     return { score: Math.min(cap, Math.round(p.reduce((s, x) => s + x[1] * x[2], 0))), parts: p.map((x) => [x[0], x[1] * x[2]]) };
@@ -45,7 +46,7 @@
       0.25 * b.sleepScore, 0.10 * clamp(95 - (far ? 25 : 0) - (b.spo2 < 95 ? (95 - b.spo2) * 8 : 0), 20, 100)];
     // CK1: b.feel (0-100: overall 60%, soreness 40%) is a 15% part; the weights present are scaled back to 100% (as the app)
     if (b.feel != null) { ex.push(0.15 * b.feel); ex.forEach((x, k) => { ex[k] = x / 1.15; }); }
-    const score = Math.round(ex.reduce((s, x) => s + x, 0)), pts = ex.map(Math.floor);
+    const score = Math.min(b.sickCap || 100, Math.round(ex.reduce((s, x) => s + x, 0))),   // CK2: b.sickCap while you feel sick pts = ex.map(Math.floor);
     let left = score - pts.reduce((s, x) => s + x, 0);
     ex.map((e, k) => [e - pts[k], k]).sort((a, c) => c[0] - a[0]).forEach(([, k]) => { if (left > 0) { pts[k]++; left--; } });
     return { score, pts, far };
