@@ -2119,3 +2119,10 @@ Measured on the S21's history (55 nights from 15 Oct): S2 mean 82, IQR 71–97, 
 - **Fog** (sleep score) recalibrated to show as often as before: none at 65+, full at 30 (was 78 / 50; 38% of mornings under the threshold either way).
 - Prototype first (`scores.js`, `body-sky.js`, `data.js`), fixtures regenerated (`parity.js`), app ported; the designed bad nights now score 55 / 44 / 25 / 22 (were 70 / 56 / 42 / 40). Golden re-recorded (sleep 93 → 83 on the fixture; recovery spreads 55–80). 208 tests pass.
 - **Side effect, decided (the user: "let readiness take the drop"; sky thresholds unchanged):** readiness counts the sleep score at 25%, so it fell ~4 on the phone (today 76 → 72; the week 86 94 78 83 76 82 → 79 89 73 79 76 78): fair-sky days (≥ 80) went from 4 of 7 to 1 of 7.
+
+## CK1 · "How are you feeling today?" (2026-12-14, round, TODOS P1)
+Board `design-prototype/ck1-board.html` (shot `ck1/board.png`). Three felt answers once a morning, words in 48 dp pills, each skippable, one entry per day: Sleep quality (Poor · Restless · OK · Good · Great), Soreness (None · A little · Sore · Very sore), Overall (Drained · Low · OK · Good · Great). On Today at 07:15 (the WT1 scene; glass text 3.79, sky 7.13).
+- **A** · a step of the morning check sheet (after the result, or alone when the measurement is skipped).
+- **B** · a card on the lip, one question at a time (1 of 3 → 3 of 3, Skip), gone once answered.
+- **C** · a one-tap card (Overall), More opens the other two.
+Open with the pick: what the answers do (shown beside the scores only, or a part of the sleep score / readiness).
