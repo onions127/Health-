@@ -93,6 +93,8 @@ Sorted by Impact ÷ Effort (High=3, Med=2, Low=1; S=1, M=2, L=3), then by impact
 
 ## 5. Top 5 quick wins
 
+**Done 2026-12-14** (all five; 207 unit tests pass; A05 checked on the S21: two reopens within minutes of a sync started none, where Recent syncs had shown three ~20 s OPEN syncs in 4 minutes).
+
 1. **A01** Stop the double paid coach call (timeout and fallback rules). High impact, ~10 lines.
 2. **A02** Block a second coach send while one is pending (1 line).
 3. **A03** End a sync at once when the band disconnects instead of waiting ~150 s.

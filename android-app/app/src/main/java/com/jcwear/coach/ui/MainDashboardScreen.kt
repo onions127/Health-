@@ -218,7 +218,8 @@ fun MainDashboardScreen(
     CompositionLocalProvider(LocalUnitSystem provides unitSystemOf(useMetricUnits)) {
     WeightLogScope(viewModel, days, settings.weightKg) {
     // Coach: a question goes to the repository with the last 14 real days; the answer (Claude, or the offline fallback) follows
-    val askCoach: (String) -> Unit = { question ->
+    val askCoach: (String) -> Unit = askCoach@{ question ->
+        if (coachPending) return@askCoach   // one paid call at a time (A02)
         val updated = (chatMessages + ClaudeCoachRepository.ChatMessage("user", question)).takeLast(4)
         chatMessages = updated
         customCoachInput = ""

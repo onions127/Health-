@@ -293,6 +293,8 @@ class J2208BleManager(
             val recs = pkts.flatMap(parse)
             store(recs)
             rows += recs.size
+            // Dropped mid-sync: keep what came, skip the remaining pulls instead of each waiting 25 s (A03).
+            if (writeChar == null) throw SyncFailure(SyncFailureReason.GATT_ERROR)
         }
         pull("Sleep", J2208Protocol.OP_HISTORY_SLEEP, J2208Protocol::parseSleepPacket, database::upsertSleepBlocks)
         pull("HRV", J2208Protocol.OP_HISTORY_HRV, J2208Protocol::parseHrvPacket, database::upsertHrvRecords)
@@ -315,6 +317,7 @@ class J2208BleManager(
         val startMs = System.currentTimeMillis()
         while (!deferred.isCompleted && (System.currentTimeMillis() - startMs) < maxTimeoutMs) {
             delay(250)
+            if (writeChar == null) break   // the band dropped: stop waiting (A03)
             if (!deferred.isCompleted && (System.currentTimeMillis() - lastHistoryRxMs) > 1200L) {
                 lastHistoryRxMs = System.currentTimeMillis()
                 sendPacket(J2208Protocol.buildHistoryRequestFrame(opcode, continuePage = true))
