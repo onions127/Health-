@@ -112,6 +112,17 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun openRightAfterAGoodSyncDoesNotSyncAgain() = runBlocking {
+        val band = FakeBand()
+        val c = coordinator(band)
+        settings.lastSyncAt = 500L   // half a second before now (1 000 ms)
+        c.sync("OPEN").await()
+        assertEquals(0, band.connects)
+        c.sync("PULL").await()
+        assertEquals(1, band.connects)
+    }
+
+    @Test
     fun joinerOfAFailedRunSeesTheFailure() = runBlocking {
         val band = FakeBand().apply {
             gate = CompletableDeferred()
@@ -137,6 +148,21 @@ class SyncCoordinatorTest {
         sync.join()
         assertEquals(61.5, (check.await() as MorningCheckResult.Saved).check.rmssdMs, 0.0)
         assertTrue("Sessions must never overlap", !band.overlapped)
+    }
+
+    /** Backup runs once a day: skipped when today's succeeded, tried when the last one was yesterday. */
+    @Test
+    fun backupRunsOncePerDay() = runBlocking {
+        settings.homelabBaseUrl = "http://127.0.0.1:1" // refused at once if anything is sent
+        val c = coordinator(FakeBand())
+        fun lastBackup() = JSONArray(c.recentSyncsJson.value).getJSONObject(0).optString("backup")
+        settings.lastBackupAt = 500L // same day as now = 1 000 ms
+        c.sync("OPEN").join()
+        assertEquals("done today", lastBackup())
+        assertEquals(500L, settings.lastBackupAt)
+        settings.lastBackupAt = 0L // never backed up
+        c.sync("PULL").join()
+        assertTrue(lastBackup() != "done today" && lastBackup().isNotEmpty())
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.jcwear.coach.data.CleanupJob
 import com.jcwear.coach.data.HomelabClient
 import com.jcwear.coach.domain.DayMetrics
 import com.jcwear.coach.domain.MorningCheck
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -84,7 +85,10 @@ class SyncCoordinator(
     /** Every joiner of the same run gets that run's final state (Synced or Failed). */
     @Synchronized
     fun sync(trigger: String): Deferred<SyncState> =
-        current?.takeIf { it.isActive } ?: scope.async { mutex.withLock { run(trigger); _state.value } }.also { current = it }
+        current?.takeIf { it.isActive }
+            // Reopening the app minutes after a good sync doesn't sync again (A05); Sync now and pull still do.
+            ?: if (trigger == "OPEN" && settings.lastSyncAt > 0 && now() - settings.lastSyncAt < OPEN_GAP_MS) CompletableDeferred(_state.value)
+            else scope.async { mutex.withLock { run(trigger); _state.value } }.also { current = it }
 
     /** Adds [key] to the newest Recent syncs event (e.g. the morning notifier's outcome). */
     @Synchronized
@@ -96,7 +100,7 @@ class SyncCoordinator(
         _recent.value = settings.recentSyncsJson
     }
 
-    /** Backup only (Settings → Back up now), under the same lock. */
+    /** Backup only (Settings → Back up now), under the same lock; runs even if today's backup is done. */
     fun backupNow(): Job = scope.launch {
         mutex.withLock {
             val event = JSONObject().put("at", now()).put("trigger", "BACKUP")
@@ -176,9 +180,17 @@ class SyncCoordinator(
         unsavedCheck?.let { save(it) }
         onDataChanged()
         if ((_state.value as? SyncState.Failed)?.reason.let { it == null || it == SyncFailureReason.HISTORY_TIMEOUT }) {
-            backup(event)
+            // Once a day to spare sterver: the first good backup of the local day; a failed one retries next sync.
+            if (homelab.isConfigured && sameDay(settings.lastBackupAt, now())) event.put("backup", "done today")
+            else backup(event)
         }
         record(event)
+    }
+
+    private fun sameDay(a: Long, b: Long): Boolean {
+        if (a <= 0) return false
+        val zone = java.time.ZoneId.systemDefault()
+        return java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
     }
 
     private fun backup(event: JSONObject) {
@@ -223,5 +235,6 @@ class SyncCoordinator(
 
     companion object {
         private const val TAG = "SyncCoordinator"
+        const val OPEN_GAP_MS = 10 * 60_000L
     }
 }
