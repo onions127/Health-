@@ -140,6 +140,20 @@ class TestHomelabServer(unittest.TestCase):
         with main.SessionLocal() as db:
             self.assertIsNotNone(db.get(main.DailyReadinessSummaryRow, "2026-07-02"))
 
+    def test_user_entries_round_trip_and_overwrite(self):
+        headers = self._secured()
+        entry = {"kind": "check_ins", "key": "2026-12-14", "data": {"date": "2026-12-14", "sleep": 1, "sore": 0, "feel": 1, "at": 5, "sick": None}}
+        res = self.client.post("/api/v1/sync", headers=headers, json={"user_entries": [entry]})
+        self.assertEqual(res.json()["upserted"]["user_entries"], 1)
+        entry["data"]["feel"] = 5
+        self.client.post("/api/v1/sync", headers=headers, json={"user_entries": [entry]})
+        got = [e for e in self.client.get("/api/v1/user-entries", headers=headers).json()["entries"] if e["key"] == "2026-12-14"]
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["data"]["feel"], 5)
+        self.assertIsNone(got[0]["data"]["sick"])
+        bad = self.client.post("/api/v1/sync", headers=headers, json={"user_entries": [{"kind": "hr_logs", "key": "x", "data": {}}]})
+        self.assertEqual(bad.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

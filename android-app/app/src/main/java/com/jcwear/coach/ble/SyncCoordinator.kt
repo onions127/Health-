@@ -202,6 +202,14 @@ class SyncCoordinator(
             settings.lastBackupError = ""
             event.put("backup", "OK")
             try {
+                homelab.syncUserEntries().takeIf { it > 0 }?.let { event.put("restored entries", it) }
+                event.put("entries", "OK")
+            } catch (e: Exception) {
+                if (e !is IOException && e !is org.json.JSONException) throw e
+                Log.w(TAG, "User entries not backed up", e) // e.g. server not updated yet: the rest of the backup stands
+                event.put("entries", "FAILED: ${(e as? HomelabClient.HttpError)?.code?.let { "server error $it" } ?: e.message}")
+            }
+            try {
                 cleanup.runServerSteps(homelab) { days }
             } catch (e: Exception) {
                 if (e !is IOException && e !is org.json.JSONException) throw e

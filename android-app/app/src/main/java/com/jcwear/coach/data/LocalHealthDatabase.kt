@@ -727,7 +727,61 @@ class LocalHealthDatabase(private val appContext: Context) :
         return counts
     }
 
+    /** UB1: every row of the [USER_TABLES] as {kind, key, data}, for the server copy. Few hundred rows. */
+    fun userEntries(): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        for ((table, keyCol) in USER_TABLES) {
+            readableDatabase.rawQuery("SELECT * FROM $table", null).use { c ->
+                while (c.moveToNext()) {
+                    val data = JSONObject()
+                    for (i in 0 until c.columnCount) data.put(c.getColumnName(i), when (c.getType(i)) {
+                        Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                        else -> c.getString(i)
+                    })
+                    out += JSONObject().put("kind", table).put("key", data.getString(keyCol)).put("data", data)
+                }
+            }
+        }
+        return out
+    }
+
+    /** UB1: inserts server entries whose key is missing here (the phone's own rows always win). Returns rows added. */
+    fun insertUserEntries(entries: List<JSONObject>): Int {
+        val db = writableDatabase
+        val cols = USER_TABLES.keys.associateWith { t ->
+            db.rawQuery("PRAGMA table_info($t)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.toSet() }
+        }
+        var added = 0
+        db.beginTransaction()
+        try {
+            for (e in entries) {
+                val table = e.optString("kind").takeIf { it in USER_TABLES } ?: continue
+                val data = e.optJSONObject("data") ?: continue
+                val cv = ContentValues()
+                for (k in data.keys()) if (k in cols.getValue(table)) {
+                    when (val v = data.get(k)) {
+                        JSONObject.NULL -> cv.putNull(k)
+                        is Int, is Long -> cv.put(k, (v as Number).toLong())
+                        is Number -> cv.put(k, v.toDouble())
+                        is Boolean -> cv.put(k, if (v) 1 else 0)
+                        else -> cv.put(k, v.toString())
+                    }
+                }
+                if (db.insertWithOnConflict(table, null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L) added++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return added
+    }
+
     companion object {
+        /** What the user typed (table to its key column): backed up to the server as user entries (UB1). */
+        val USER_TABLES = mapOf("sleep_labels" to "session_key", "weight_logs" to "date", "morning_checks" to "date", "check_ins" to "date")
+
         private const val TAG = "LocalHealthDatabase"
         const val DB_VERSION = 8
         const val BUNDLED_HISTORY_ASSET = "jcwear_local_health.db"
