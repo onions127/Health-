@@ -2096,3 +2096,11 @@ Conditions changed since PF1: after midnight the day has no bakes, so the sky ru
 - **Measured:** committed 4.8 / 5.7 / 6.4% janky, p50 18, p90 27–32, p99 38–40, GPU p50 14 ms → 5.8 / 6.1 / 6.7%, p50 14–17, p90 24–25, p99 32–36, GPU p50 9–12 ms. Every frame time falls; the janky count stays in the same 5–7% band. Mid-scroll shot at night: glow and blur as before.
 - **Tried and reverted:** sky scroll redraws capped at 30 fps (cards at 60): 6.1 / 7.4 / 7.6%, worse.
 - **What is left:** the scroll frames are no longer what the count tracks. PF1's still-sky test (3.3–3.6%, baked day) is the floor for this page with the live layer and the glass image as designed; going lower means changing them (the live layer during a scroll, how often the glass image is sent), which is a look change for a design round.
+
+## PV1 · Phone pass on the screens seen only on the emulator (2026-12-14, lock step 6)
+Real S21 (360 dp), debug build, `debug.sky.hour` at 07:15, 15:10, 19:45, 23:10; real band data (14 Dec, readiness 76). Screens: Today (top and scrolled), Trends, HRV metric page, Calendar, Settings, Morning check, Log weight.
+- **Glass (app rule, floor 3.0):** 07:15 day 22%, card 5.24, good / bad 3.48 / 3.37, sky 3.29; 15:10 day 22%, card 5.49, 3.65 / 3.52, sky 3.31; 19:45 day 33%, card 3.51, 3.17 / 3.28, sky 3.27; 23:10 night 22%, card 9.17, 8.51 / 6.82, sky 4.41. All pass; the same as the emulator's numbers.
+- **Fixed:** system Back on the Log weight sheet closed the app (the sky sheet had no back handler; MainDashboardScreen's covers only its own sheets). `SkyTabs`: `BackHandler(logger.sheet != null) { logger.close() }`. Checked on the phone.
+- **Gone:** ST1's open wrap: "Morning check not done" now fits one line on 360 dp.
+- **Still open:** Recent syncs still reads as a log line ("PULL · OK · 10611 rows · 18 s"). On Trends at 07:15 the hero's detail line ("Steps is better than usual. Sleep needs a look") runs across the right maple; its contrast there is not measured (the glass rule measures Today's hero). Not checked: Android 8–9.
+- **Cold shader compile (no program cache):** scene programs 1037–1180 ms, init 1.21–1.34 s (cached: init 174–220 ms). Happens once after an install that changes the shaders, or a cache clear.

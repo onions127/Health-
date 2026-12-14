@@ -99,6 +99,7 @@ fun SkyTabs(
         val weightScope = androidx.compose.runtime.rememberCoroutineScope()
         com.jcwear.coach.ui.LocalWeightLogger.current?.let { logger ->
             androidx.compose.runtime.DisposableEffect(logger) { logger.skySheet = true; onDispose { logger.skySheet = false } }
+            androidx.activity.compose.BackHandler(enabled = logger.sheet != null) { logger.close() }   // back closed the app (S21, 2026-12-14)
             logger.sheet?.let { SkyWeightSheet(it, logger, look, gestureH, weightScope) }
         }
     }
