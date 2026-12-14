@@ -390,8 +390,12 @@ private fun CheckInCard(c: CI, look: SkyGlassLook, onSave: (CI) -> Unit) {
         Column {
             when {
                 editing -> {
-                    qs.forEach { q -> Text(q.title, style = SkyType.Body, modifier = Modifier.padding(top = 10.dp)); WordPills(q.words, q.picked, look) { onSave(q.put(it)) } }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) { GlassButton("Done", look) { editing = false } }
+                    // Done at the top, so it never sits below the fold when "How sick?" adds a row (CK2)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("This morning", style = SkyType.Label, color = look.ink.secondary, modifier = Modifier.weight(1f))
+                        QuietAction("Done", "Done changing answers", look) { editing = false }
+                    }
+                    qs.forEach { q -> Text(q.title, style = SkyType.Body, modifier = Modifier.padding(top = 6.dp)); WordPills(q.words, q.picked, look) { onSave(q.put(it)) } }
                 }
                 !c.done -> {
                     val n = qs.indexOfFirst { it.picked == null }; val q = qs[n]

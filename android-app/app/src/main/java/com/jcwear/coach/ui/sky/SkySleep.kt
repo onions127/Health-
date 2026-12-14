@@ -121,6 +121,7 @@ internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, 
             if (night != null && trends != null) Column(Modifier.padding(horizontal = SkyShapes.Margin), verticalArrangement = Arrangement.spacedBy(SkyShapes.Gap)) {
                 StagesCard(night, look, tm)
                 if (night.stages.isNotEmpty()) StageTimes(night, look)
+                PartsCard(com.jcwear.coach.domain.Metrics.sleepScore.id, nights, n, look)   // CK2: how the score is made, check-in answer included
                 TimesCard(night, look, onLooksRight = { val s = night.day.sleep!!; onSaveLabel(labelFor(s, LabelKind.CONFIRMED, s.startTime, s.endTime)) }, onEdit = { editing = true })
                 Text("Last ${trends.nights.size} nights", style = SkyType.Label, color = look.ink.secondary, modifier = Modifier.padding(start = 10.dp, top = 6.dp))
                 val sel = trends.nights.indexOfFirst { it.date == night.day.date }

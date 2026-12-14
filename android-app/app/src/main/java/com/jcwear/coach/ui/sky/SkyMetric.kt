@@ -309,7 +309,7 @@ private fun ChartCard(metricId: String, days: List<DayMetrics>, range: String, s
  * so it adds up to the number), the parts by ink strength, each named with its reading. Readiness without a score says why.
  */
 @Composable
-private fun PartsCard(metricId: String, days: List<DayMetrics>, idx: Int, look: SkyGlassLook) {
+internal fun PartsCard(metricId: String, days: List<DayMetrics>, idx: Int, look: SkyGlassLook) {
     val day = days[idx]
     val parts = partsFor(metricId, day)
     val missing = if (metricId == Metrics.readiness.id) readinessMissingLine(day, days) else null
