@@ -15,10 +15,10 @@
 
   // S2: the same five parts and weights; three of them stop giving credit for a poor night.
   //  Duration: 100 at 7h30, 0 at 4h30 (the app: 0 at no sleep, so 4h40 still earned 62).
-  //  Deep + REM: 100 at 38%, 0 at 20% (the app: 0 at 0%).
+  //  Deep + REM: 100 at 38%, 0 at 20% (the app: 0 at 0%). Under 15% is the band's light-only run: 50 (SR1, 2026-12-14).
   //  Efficiency: 100 at 95%, 0 at 75% (the app: the raw %, so a broken 78% night earned 78).
   function sleepS2(n) {
-    const p = [['Duration', 0.40, clamp((n.min - 270) / 180 * 100, 0, 100)], ['Deep + REM share', 0.20, clamp((n.share - 0.20) / 0.18 * 100, 0, 100)],
+    const p = [['Duration', 0.40, clamp((n.min - 270) / 180 * 100, 0, 100)], ['Deep + REM share', 0.20, n.share < 0.15 ? 50 : clamp((n.share - 0.20) / 0.18 * 100, 0, 100)],
       ['Efficiency', 0.10, clamp((n.eff - 75) / 20 * 100, 0, 100)], ['Regular timing', 0.15, clamp((180 - n.off) / 150 * 100, 0, 100)],
       ['Asleep by 02:00', 0.15, clamp((960 - n.onset) / 120 * 100, 0, 100)]];
     return finish(p, n.onset >= 900 ? 70 : 100);

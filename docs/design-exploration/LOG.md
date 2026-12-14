@@ -2104,3 +2104,10 @@ Real S21 (360 dp), debug build, `debug.sky.hour` at 07:15, 15:10, 19:45, 23:10; 
 - **Gone:** ST1's open wrap: "Morning check not done" now fits one line on 360 dp.
 - **Still open:** Recent syncs still reads as a log line ("PULL · OK · 10611 rows · 18 s"). On Trends at 07:15 the hero's detail line ("Steps is better than usual. Sleep needs a look") runs across the right maple; its contrast there is not measured (the glass rule measures Today's hero). Not checked: Android 8–9.
 - **Cold shader compile (no program cache):** scene programs 1037–1180 ms, init 1.21–1.34 s (cached: init 174–220 ms). Happens once after an install that changes the shaders, or a cache clear.
+
+## SR1 · The S2 sleep score on real nights (2026-12-14, TODOS P1)
+All 150 band nights on the S21 (5 Jul – 14 Dec) recomputed with S2 and the pre-lock formula. Since lock (20 nights): S2 mean 82, old 89.
+- **Short nights:** 4h46 → 38 (old 69), 5h15 → 68 (86), 5h41 → 54 (74). The user: still too soft; wants a "how are you feeling today?" check-in (sleep quality, soreness, overall) for more data (TODOS).
+- **Deep + REM is bimodal:** of 121 staged nights, 64 at 35–55% and 33 at 0–15% (the band's light-only runs; no real night looks like that). S2 gave those 0, about −20 points: 6 Dec 8h00 → 65, 7 Dec 8h33 → 77, 25 Nov 8h03 → 79, and the morning fog (sleep score under 78) after full nights. 23 nights of 7 h or more were hit.
+- **Changed (the user: partial credit):** a share under 15% scores the part 50 (app `sleepScoreParts`, prototype `sleepS2`; the parity fixture has no such night). 7 Dec 77 → 87, 6 Dec 65 → 75, 4 Dec 54 → 64; 18–21% nights (3 Dec 38, 10 Dec 74) unchanged.
+- **Seen:** efficiency is ~100 on almost every night (the band rarely reports awake): a free 10 points, not changed. Sleep labels confirm the night's times, not how it felt, so they can't check the scores.

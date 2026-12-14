@@ -31,4 +31,15 @@ class SleepS2ParityTest {
         val want = listOf(70, 56, 42, 40)
         assertEquals(want, Fixtures.tsv("sleep_s2.tsv").takeLast(4).map { it.i("s2") })
     }
+
+    @Test
+    fun aLightOnlyRunGetsHalfCreditNotZero() {
+        // SR1: 8h33 asleep, 10% deep + REM (the band's light-only run) scored 77 with 0 for the part
+        fun share(x: Double) = SleepAndReadinessEngine.sleepScoreParts(
+            asleepMin = 513.0, restorativeShare = x, efficiencyPct = 99.0, offMin = 30.0, onsetMfn = 793, stagesAvailable = true, priorNights = 14
+        ).parts.first { it.label == "Deep + REM share" }.value
+        assertEquals(50.0, share(0.10), 0.0)
+        assertEquals(0.0, share(0.18), 0.0)   // a real but poor share still earns nothing
+        assertEquals(100.0, share(0.40), 0.0)
+    }
 }

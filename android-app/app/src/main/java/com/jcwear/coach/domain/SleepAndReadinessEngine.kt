@@ -202,7 +202,7 @@ object SleepAndReadinessEngine {
      * efficiency 10%, regularity 15% (midpoint vs median of [priorMidpointsMfn]; none yet = full marks),
      * timing 15% (asleep by 02:00 full, 0 by 04:00). Onset after 03:00 caps the score at 70.
      * S2 stops three parts giving credit for a poor night: duration 0 at 4h30 → 100 at 7h30, deep + REM
-     * 0 at 20% → 100 at 38% of staged time, efficiency 0 at 75% → 100 at 95%.
+     * 0 at 20% → 100 at 38% of staged time (under 15% = the band's light-only run: 50, SR1), efficiency 0 at 75% → 100 at 95%.
      * No stages recorded: restorative is dropped and the rest reweighted (50 / 12.5 / 18.75 / 18.75).
      */
     fun sleepScore(s: StitchedSleepSession, priorMidpointsMfn: List<Int>): Int = sleepScoreParts(s, priorMidpointsMfn).score
@@ -230,7 +230,8 @@ object SleepAndReadinessEngine {
         onsetMfn: Int, stagesAvailable: Boolean, priorNights: Int
     ): ScoreBreakdown {
         val duration = ((asleepMin - 270.0) / 180.0 * 100.0).coerceIn(0.0, 100.0)
-        val restorative = ((restorativeShare - 0.20) / 0.18 * 100.0).coerceIn(0.0, 100.0)
+        // SR1 (2026-12-14): under 15% is the band's light-only run, not a real night (bimodal on 121 staged S21 nights): half credit
+        val restorative = if (restorativeShare < 0.15) 50.0 else ((restorativeShare - 0.20) / 0.18 * 100.0).coerceIn(0.0, 100.0)
         val efficiency = ((efficiencyPct - 75.0) / 20.0 * 100.0).coerceIn(0.0, 100.0)
         val regularity = if (offMin == null) 100.0 else ((180.0 - offMin) / 150.0 * 100.0).coerceIn(0.0, 100.0)
         val onset = onsetMfn
