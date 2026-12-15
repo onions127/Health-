@@ -58,8 +58,33 @@ class WeightLogSheetState(val units: UnitSystem, days: List<DayMetrics>, initial
 
     val parsedKg: Double? get() = parseWeightKg(text, units == UnitSystem.SI)
     val canSave: Boolean get() = parsedKg != null
+    /** The range in words; a number ten times too big (a missed decimal point) offers the likely one (UH1). */
     val rangeError: String?
-        get() = if (text.isBlank() || canSave) null else if (units == UnitSystem.SI) "Enter 30.0 to 300.0 kg" else "Enter 66.1 to 661.4 lb"
+        get() {
+            if (text.isBlank() || canSave) return null
+            val range = if (units == UnitSystem.SI) "Enter 30.0 to 300.0 kg" else "Enter 66.1 to 661.4 lb"
+            val guess = value?.let { it / 10 }?.takeIf { (it * 10).toLong() in tenths }
+            return range + (guess?.let { " · did you mean ${String.format(Locale.US, "%.1f", it)}?" } ?: "")
+        }
+
+    /** WT1 B: the number as typed, in the sheet's unit; the ruler and − / + move it a tenth at a time inside the range. */
+    val value: Double? get() = text.trim().replace(',', '.').toDoubleOrNull()
+    private val tenths = if (units == UnitSystem.SI) 300L..3000L else 661L..6614L
+    fun nudge(steps: Int) {
+        val v = value ?: return
+        text = String.format(Locale.US, "%.1f", (Math.round(v * 10) + steps).coerceIn(tenths.first, tenths.last) / 10.0)
+    }
+
+    /** WT1 B: "-0.3 kg since 17 Nov" against the latest entry before this day (the day's own entry is "Replaces …"). */
+    val diffLine: String?
+        get() {
+            val kg = parsedKg ?: return null
+            val (d, ref) = logs.filterKeys { it < date }.maxByOrNull { it.key }
+                ?: return if (logs[date] != null) "Logged on ${dayMonth(date)}" else "Your first entry"
+            val diff = kg - ref.weightKg
+            return if (Units.weightNumber(kg, units) == Units.weightNumber(ref.weightKg, units)) "Same as ${dayMonth(d)}"
+                else "${Units.weightDiff(diff, units)} since ${dayMonth(d)}"
+        }
     val replacesLine: String? get() = logs[date]?.let { "Replaces ${Units.weight(it.weightKg, units)}" }
     val button: String get() = if (logs[date] != null) "Update" else "Save"
     val dateLabel: String get() = if (date == today) "Today" else dayMonth(date)
@@ -93,6 +118,8 @@ class WeightLogger(
     var units: UnitSystem = UnitSystem.SI
     var profileKg: Double? = null
     var sheet by mutableStateOf<WeightLogSheetState?>(null); private set
+    /** True while the sky's pages are shown: they draw the sheet on their glass (WL1), not the shipped bottom sheet. */
+    var skySheet by mutableStateOf(false)
 
     fun open(date: LocalDate? = null) {
         if (days.isNotEmpty()) sheet = WeightLogSheetState(units, days, date ?: days.last().date, profileKg)

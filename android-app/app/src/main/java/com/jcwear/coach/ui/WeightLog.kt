@@ -71,8 +71,14 @@ internal fun WeightLogScope(viewModel: DashboardViewModel, days: List<DayMetrics
     logger.profileKg = profileKg
 
     CompositionLocalProvider(LocalWeightLogger provides logger, content = content)
-    logger.sheet?.let { WeightLogSheet(it, onSave = { scope.launch { logger.save() } }, onDismiss = logger::close) }
-    Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) { SnackbarHost(snackbar) }
+    if (!logger.skySheet) logger.sheet?.let { WeightLogSheet(it, onSave = { scope.launch { logger.save() } }, onDismiss = logger::close) }
+    Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        // on the sky (WL1, WT1): solid ink, so it never melts into the glass under it
+        if (logger.skySheet) SnackbarHost(snackbar) { data ->
+            androidx.compose.material3.Snackbar(data, modifier = Modifier.padding(horizontal = 12.dp), shape = RoundedCornerShape(18.dp),
+                containerColor = SkyColors.Snack, contentColor = androidx.compose.ui.graphics.Color.White, actionColor = SkyColors.SnackAction)
+        } else SnackbarHost(snackbar)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,7 +128,14 @@ private fun WeightLogSheet(s: WeightLogSheetState, onSave: () -> Unit, onDismiss
             )
         }
     }
-    if (pickDate) {
+    if (pickDate) WeightDatePicker(s) { pickDate = false }
+}
+
+/** The day to log for: any day in the loaded series. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WeightDatePicker(s: WeightLogSheetState, onDone: () -> Unit) {
+    run {
         val picker = rememberDatePickerState(
             initialSelectedDateMillis = s.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
@@ -133,14 +146,14 @@ private fun WeightLogSheet(s: WeightLogSheetState, onSave: () -> Unit, onDismiss
             }
         )
         DatePickerDialog(
-            onDismissRequest = { pickDate = false },
+            onDismissRequest = onDone,
             confirmButton = {
                 TextButton(onClick = {
                     picker.selectedDateMillis?.let { s.pickDate(pickerMillisToLocalDate(it)) }
-                    pickDate = false
+                    onDone()
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
         ) { DatePicker(picker) }
     }
 }

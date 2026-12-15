@@ -103,7 +103,10 @@ internal fun SettingsTabView(
     onToggleMorningNotify: () -> Unit,
     bedtime: BedtimeUi,
     exportStatus: String?,
-    onExportAll: () -> Unit
+    onExportAll: () -> Unit,
+    skyPreviewOn: Boolean = false,
+    onToggleSkyPreview: (() -> Unit)? = null,
+    onOpenSky: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -255,6 +258,24 @@ internal fun SettingsTabView(
         }
     }
 
+    // Sky (preview): the live sky while the screens are rebuilt on it (lock plan). Android 10+ only, for now.
+    if (onToggleSkyPreview != null) HealthCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sky (preview)", color = HealthColors.TextPrimary, fontSize = HealthType.Body, fontWeight = FontWeight.Medium)
+                    Text("The new live sky, while it is being built", color = HealthColors.TextSecondary, fontSize = HealthType.Small)
+                }
+                SecondaryActionButton(text = if (skyPreviewOn) "On" else "Off", onClick = onToggleSkyPreview)
+            }
+            if (skyPreviewOn) SecondaryActionButton(text = "Open the sky", onClick = onOpenSky)
+        }
+    }
+
     // Notifications
     HealthCard(onClick = onToggleMorningNotify) {
         Row(
@@ -311,7 +332,7 @@ internal fun SettingsTabView(
 
 /** Saves on every valid (or cleared) edit; shows an error while the text is out of range. */
 @Composable
-private fun ProfileField(label: String, initial: String, keyboard: KeyboardType, isValid: (String) -> Boolean, onSave: (String) -> Unit) {
+internal fun ProfileField(label: String, initial: String, keyboard: KeyboardType, isValid: (String) -> Boolean, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     val bad = text.isNotBlank() && !isValid(text)
     OutlinedTextField(
@@ -337,3 +358,44 @@ data class BedtimeUi(
     val onToggle: () -> Unit,
     val onShiftLatest: (Int) -> Unit
 )
+
+/** Everything Settings shows and does: built once in the dashboard, drawn by the shipped page or the sky's (SE1). */
+data class SettingsUi(
+    val connectionState: String,
+    val syncStatusText: String,
+    val batteryPct: Int?,
+    val bandNote: String?,
+    val lastBackupText: String,
+    val cleanupPending: Boolean,
+    val recentSyncs: List<String>,
+    val onForgetBand: () -> Unit,
+    val companionPaired: Boolean,
+    val onPairCompanion: () -> Unit,
+    val homelabUrl: String,
+    val useMetricUnits: Boolean,
+    val historyDays: Int,
+    val onOpenSyncSheet: () -> Unit,
+    val onBackupNow: () -> Unit,
+    val onEditServerUrl: () -> Unit,
+    val onToggleUnits: () -> Unit,
+    val profileName: String,
+    val heightText: String,
+    val weightText: String,
+    val onSaveName: (String) -> Unit,
+    val onSaveHeight: (String) -> Unit,
+    val onSaveWeight: (String) -> Unit,
+    val morningNotifyOn: Boolean,
+    val onToggleMorningNotify: () -> Unit,
+    val bedtime: BedtimeUi,
+    val exportStatus: String?,
+    val onExportAll: () -> Unit,
+    val skyPreviewOn: Boolean = false,
+    val onToggleSkyPreview: (() -> Unit)? = null,
+    val onOpenSky: () -> Unit = {},
+    /** Background sync interval in minutes, 0 = off, and the way to change it. */
+    val syncMin: Int = 30,
+    val onSetSyncMin: (Int) -> Unit = {},
+)
+
+@Composable
+internal fun SettingsTabView(s: SettingsUi) = SettingsTabView(s.connectionState, s.syncStatusText, s.batteryPct, s.bandNote, s.lastBackupText, s.cleanupPending, s.recentSyncs, s.onForgetBand, s.companionPaired, s.onPairCompanion, s.homelabUrl, s.useMetricUnits, s.historyDays, s.onOpenSyncSheet, s.onBackupNow, s.onEditServerUrl, s.onToggleUnits, s.profileName, s.heightText, s.weightText, s.onSaveName, s.onSaveHeight, s.onSaveWeight, s.morningNotifyOn, s.onToggleMorningNotify, s.bedtime, s.exportStatus, s.onExportAll, s.skyPreviewOn, s.onToggleSkyPreview, s.onOpenSky)

@@ -109,7 +109,8 @@ object HealthColors {
     }
 }
 
-enum class MainTab { TODAY, TRENDS, COACH, SETTINGS }
+/** SLEEP: a tab of the sky screens only (S1); the old screens reach sleep from Today. */
+enum class MainTab { TODAY, SLEEP, TRENDS, COACH, SETTINGS }
 enum class ActiveSheet { NONE, SYNC, VERDICT, CALENDAR, SERVER_CONFIG }
 enum class CheckFlowStep { NONE, INTRO, MEASURING, RESULT }
 

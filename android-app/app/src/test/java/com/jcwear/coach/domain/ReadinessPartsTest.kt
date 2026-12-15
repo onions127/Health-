@@ -34,9 +34,9 @@ class ReadinessPartsTest {
     @Test
     fun missingSleepAndVitalsAreGreyedAndLeftOut() {
         val b = readinessParts(62.0, 58.0, 58.0, 55.0, null, null, null, hrvNote = "morning check")!!
-        assertEquals(listOf(true, true, false, false), b.parts.map { it.counted })
+        assertEquals(listOf(true, true, false, false, false), b.parts.map { it.counted })
         assertEquals(0.65, b.divisor, 1e-9)
-        assertEquals(listOf("Sleep", "Blood oxygen and skin temp"), b.parts.filter { !it.counted }.map { it.label })
+        assertEquals(listOf("Sleep", "Blood oxygen and skin temp", "How you feel"), b.parts.filter { !it.counted }.map { it.label })
         assertEquals("HRV 62 ms (morning check) vs your 58 ms", b.parts[0].detail)
         assertEquals("Resting HR 58, your average 55", b.parts[1].detail)
         val pts = b.shownPoints()

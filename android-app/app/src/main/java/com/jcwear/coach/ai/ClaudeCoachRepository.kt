@@ -80,6 +80,8 @@ class ClaudeCoachRepository(private val database: LocalHealthDatabase) {
         }
 
         // 1. Try Homelab Proxy first (supports Claude Pro CLI bridge with $0 API cost!)
+        // Once the server has the question it may already be paying Anthropic: no second paid call after that (A01).
+        var serverHasIt = false
         if (homelabBaseUrl.isNotBlank()) {
             try {
                 val url = URL(homelabBaseUrl.trimEnd('/') + "/api/v1/coach/chat")
@@ -97,26 +99,28 @@ class ClaudeCoachRepository(private val database: LocalHealthDatabase) {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 6000
-                    readTimeout = 35000
+                    readTimeout = 50000   // above the server's 45 s Anthropic timeout (main.py)
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     if (apiToken.isNotBlank()) setRequestProperty("X-Api-Token", apiToken)
                 }
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(reqJson.toString()) }
+                serverHasIt = true
                 if (conn.responseCode in 200..299) {
                     val respText = conn.inputStream.bufferedReader().readText()
                     val reply = JSONObject(respText).optString("reply", respText)
                     if (reply.isNotBlank() && !reply.startsWith("[Offline")) {
                         return@withContext reply
                     }
+                    serverHasIt = false   // the server answered offline without calling Anthropic
                 }
             } catch (_: Exception) {
                 // Fall through to local synthesis
             }
         }
 
-        // 2. Direct Anthropic API only if user provided a key
-        if (anthropicApiKey.isNotBlank()) {
+        // 2. Direct Anthropic API only if user provided a key and the server never got the question
+        if (anthropicApiKey.isNotBlank() && !serverHasIt) {
             try {
                 val sysPrompt = buildString {
                     append("You are the Health++ Coach. Reply in at most 3 short, human lines (under 12 words per sentence). ")

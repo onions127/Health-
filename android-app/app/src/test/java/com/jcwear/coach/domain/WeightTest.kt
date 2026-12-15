@@ -77,6 +77,8 @@ class WeightTest {
         assertEquals("78.4", s.text)
         s.text = "500"
         assertFalse(s.canSave)
+        assertEquals("Enter 30.0 to 300.0 kg · did you mean 50.0?", s.rangeError)
+        s.text = "5000"
         assertEquals("Enter 30.0 to 300.0 kg", s.rangeError)
         s.text = "78,9"
         assertTrue(s.canSave)
@@ -85,6 +87,25 @@ class WeightTest {
         assertEquals(today, s.date)
         assertEquals("70.0", WeightLogSheetState(UnitSystem.SI, days(emptyMap()), today, 70.0).text)
         assertEquals("", WeightLogSheetState(UnitSystem.SI, days(emptyMap()), today, null).text)
+    }
+
+    /** WT1 B: the ruler and − / + move a tenth inside the range; the line says the change since the entry before. */
+    @Test
+    fun nudgeAndTheChange() {
+        val s = WeightLogSheetState(UnitSystem.SI, days(mapOf(5 to 64.2)), today, profileKg = null)
+        assertEquals("64.2", s.text)
+        assertEquals("Same as ${dayMonth(today.minusDays(5))}", s.diffLine)
+        s.nudge(-3)
+        assertEquals("63.9", s.text)
+        assertEquals("-0.3 kg since ${dayMonth(today.minusDays(5))}", s.diffLine)
+        s.text = "30.1"; s.nudge(-5)
+        assertEquals("30.0", s.text)
+        s.pickDate(today.minusDays(5))
+        assertEquals("the first entry, on its own day", "Logged on ${dayMonth(today.minusDays(5))}", s.diffLine)
+        val two = WeightLogSheetState(UnitSystem.SI, days(mapOf(5 to 64.2, 0 to 63.9)), today, profileKg = null)
+        two.nudge(-2)
+        assertEquals("a logged day changed: against the entry before", "-0.5 kg since ${dayMonth(today.minusDays(5))}", two.diffLine)
+        assertEquals("Your first entry", WeightLogSheetState(UnitSystem.SI, days(emptyMap()), today, 70.0).diffLine)
     }
 
     @Test

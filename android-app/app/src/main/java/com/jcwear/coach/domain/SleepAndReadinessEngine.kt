@@ -198,44 +198,61 @@ object SleepAndReadinessEngine {
     fun isMainSleepCandidate(onset: LocalTime): Boolean = minutesFromNoon(onset) >= 360
 
     /**
-     * Sleep score v2 (plan 1.4), 0-100: duration 40%, restorative 20%, efficiency 10%,
-     * regularity 15% (midpoint vs median of [priorMidpointsMfn]; none yet = full marks),
-     * timing 15% (asleep by 02:00 full, 0 by 04:00). Onset after 03:00 caps the score at 70.
+     * Sleep score S2 (design round BD5, adopted at lock 2026-11-24; targets SR2 2026-12-14), 0-100: duration 40%,
+     * restorative 20%, efficiency 10%, regularity 15% (midpoint vs median of [priorMidpointsMfn]: full within 15 min,
+     * 0 at 2 h; none yet = full marks), timing 15% (asleep by midnight full, 0 by 03:00). Onset after 03:00 caps it at 70.
+     * Duration 0 at 5h00 → 100 at 8h30, deep + REM 0 at 20% → 100 at 38% of staged time (under 15% = the band's
+     * light-only run: 50, SR1), efficiency 0 at 85% → 100 at 99%.
      * No stages recorded: restorative is dropped and the rest reweighted (50 / 12.5 / 18.75 / 18.75).
      */
     fun sleepScore(s: StitchedSleepSession, priorMidpointsMfn: List<Int>): Int = sleepScoreParts(s, priorMidpointsMfn).score
 
     fun sleepScoreParts(s: StitchedSleepSession, priorMidpointsMfn: List<Int>): ScoreBreakdown {
-        val duration = (s.totalSleepMin / 450.0 * 100.0).coerceIn(0.0, 100.0)
         val staged = s.deepMin + s.lightMin + s.remMin // unstaged minutes stay out of the share
         val restorativeShare = if (staged > 0) (s.deepMin + s.remMin).toDouble() / staged else 0.0
-        val restorative = (restorativeShare / 0.38 * 100.0).coerceIn(0.0, 100.0)
-        val regularity = if (priorMidpointsMfn.isEmpty()) 100.0 else {
+        val offMin = if (priorMidpointsMfn.isEmpty()) null else {
             val sorted = priorMidpointsMfn.sorted()
             val median = if (sorted.size % 2 == 1) sorted[sorted.size / 2].toDouble()
             else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
-            val off = abs(minutesFromNoon(midpoint(s).toLocalTime()) - median)
-            ((180.0 - off) / 150.0 * 100.0).coerceIn(0.0, 100.0)
+            abs(minutesFromNoon(midpoint(s).toLocalTime()) - median)
         }
-        val onset = minutesFromNoon(s.startTime.toLocalTime())
-        val timing = ((960.0 - onset) / 120.0 * 100.0).coerceIn(0.0, 100.0) // 02:00 = 840, 04:00 = 960
-        val efficiency = s.sleepEfficiencyPct.toDouble()
-        val parts = if (s.stagesAvailable) listOf(
+        return sleepScoreParts(
+            asleepMin = s.totalSleepMin.toDouble(), restorativeShare = restorativeShare,
+            efficiencyPct = s.sleepEfficiencyPct.toDouble(), offMin = offMin,
+            onsetMfn = minutesFromNoon(s.startTime.toLocalTime()), stagesAvailable = s.stagesAvailable,
+            priorNights = priorMidpointsMfn.size
+        )
+    }
+
+    /** S2 on a night's numbers ([offMin] = how far the midpoint is from your usual; null = no history yet). */
+    fun sleepScoreParts(
+        asleepMin: Double, restorativeShare: Double, efficiencyPct: Double, offMin: Double?,
+        onsetMfn: Int, stagesAvailable: Boolean, priorNights: Int
+    ): ScoreBreakdown {
+        // SR2 (2026-12-14, the user: "too stable"): stricter targets, the same in design-prototype/scores.js
+        val duration = ((asleepMin - 300.0) / 210.0 * 100.0).coerceIn(0.0, 100.0)
+        // SR1 (2026-12-14): under 15% is the band's light-only run, not a real night (bimodal on 121 staged S21 nights): half credit
+        val restorative = if (restorativeShare < 0.15) 50.0 else ((restorativeShare - 0.20) / 0.18 * 100.0).coerceIn(0.0, 100.0)
+        val efficiency = ((efficiencyPct - 85.0) / 14.0 * 100.0).coerceIn(0.0, 100.0)
+        val regularity = if (offMin == null) 100.0 else ((120.0 - offMin) / 105.0 * 100.0).coerceIn(0.0, 100.0)
+        val onset = onsetMfn
+        val timing = ((900.0 - onset) / 180.0 * 100.0).coerceIn(0.0, 100.0) // midnight = 720, 03:00 = 900
+        val parts = if (stagesAvailable) listOf(
             ScorePart("Duration", 0.40, duration),
             ScorePart("Deep + REM share", 0.20, restorative),
             ScorePart("Efficiency", 0.10, efficiency),
             ScorePart("Regular timing", 0.15, regularity),
-            ScorePart("Asleep by 02:00", 0.15, timing)
+            ScorePart("Asleep by midnight", 0.15, timing)
         ) else listOf(
             ScorePart("Duration", 0.50, duration),
             ScorePart("Efficiency", 0.125, efficiency),
             ScorePart("Regular timing", 0.1875, regularity),
-            ScorePart("Asleep by 02:00", 0.1875, timing)
+            ScorePart("Asleep by midnight", 0.1875, timing)
         )
         return ScoreBreakdown(
             parts,
             cap = 70.takeIf { onset >= 900 }, // 03:00 = 900
-            basis = "Last night + ${priorMidpointsMfn.size} nights for your routine"
+            basis = "Last night + $priorNights nights for your routine"
         )
     }
 }
