@@ -111,14 +111,8 @@ object HealthColors {
 
 /** SLEEP: a tab of the sky screens only (S1); the old screens reach sleep from Today. */
 enum class MainTab { TODAY, SLEEP, TRENDS, COACH, SETTINGS }
-enum class ActiveSheet { NONE, SYNC, VERDICT, CALENDAR, SERVER_CONFIG }
+enum class ActiveSheet { NONE, CALENDAR, SERVER_CONFIG }
 enum class CheckFlowStep { NONE, INTRO, MEASURING, RESULT }
-
-fun formatSleepHm(totalMin: Int): String {
-    val hrs = totalMin / 60
-    val mins = totalMin % 60
-    return "${hrs}h ${mins.toString().padStart(2, '0')}m"
-}
 
 /** Short day label, e.g. "Thu 12 Nov". */
 val DayMetrics.label: String get() = date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))

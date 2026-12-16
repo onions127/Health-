@@ -1,7 +1,7 @@
 # Health++ design: Sky Glass
 
-Locked 2026-11-24; written into the app at lock plan step 4 (2026-11-28). Replaces **Instrument** (R6.2), which stays on the
-screens not yet rebuilt and goes when the "Sky (preview)" switch is removed (lock plan §4).
+Locked 2026-11-24; written into the app at lock plan step 4 (2026-11-28). Replaces **Instrument** (R6.2); since step 6 (SW1, 2026-12-16) every screen is on the sky
+and the old screens and the "Sky (preview)" switch are gone.
 
 The app reads like looking at a clear sky: clean, precise, open. Each screen sits on a live sky drawn from your body (BodySky),
 and its content floats on glass over it. The sky is judged first; the glass serves it.

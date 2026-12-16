@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
         latestBedtimeMfn.value = container.settings.latestBedtimeMfn
         readNightExtra(intent)
         // PF2: the sky's setup (~0.8 s of shaders and textures) runs while the data loads, not after it
-        if (container.settings.skyPreview) com.jcwear.coach.ui.sky.SkyRenderer.prewarm(applicationContext, 824, com.jcwear.coach.ui.sky.skyFrameH(this), 2f)
+        com.jcwear.coach.ui.sky.SkyRenderer.prewarm(applicationContext, 824, com.jcwear.coach.ui.sky.skyFrameH(this), 2f)
 
         setContent {
             HealthTheme {

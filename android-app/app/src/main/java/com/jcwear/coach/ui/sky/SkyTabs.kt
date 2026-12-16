@@ -60,6 +60,8 @@ fun SkyTabs(
     checkSheet: SkyCheckArgs? = null, onOpenCheck: () -> Unit = {},
     /** The band's battery, beside the cog on Today (the user, 2026-12-04). */
     battery: Int? = null,
+    /** A night to open in the Sleep tab's times editor (the morning notification's Edit). */
+    editNight: String? = null, onEditOpened: () -> Unit = {},
 ) {
     val todayScroll = rememberScrollState()
     val coachScroll = rememberScrollState()
@@ -86,7 +88,7 @@ fun SkyTabs(
         else if (metric != null) SkyMetricPage(metric, days, hour, metricScroll, frame, range, onRange, selIdx, onSelIdx, onBack, loadDay)
         else when (tab) {
             MainTab.COACH -> SkyCoachPage(days, body, hour, coach, coachScroll, frame)
-            MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel)
+            MainTab.SLEEP -> SkySleepPage(days, sleepScroll, frame, onSaveLabel, editNight, onEditOpened)
             MainTab.SETTINGS -> settings?.let { SkySettingsPage(it, settingsScroll, frame, onRetrySync) }
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)
             else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onOpenMetric,

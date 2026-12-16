@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,8 @@ import java.time.Duration
  * TalkBack, each card says its chart in one line. Every word comes from [SleepPage].
  */
 @Composable
-internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, frame: SkyFrame, onSaveLabel: (SleepLabel) -> Unit) {
+internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, frame: SkyFrame, onSaveLabel: (SleepLabel) -> Unit,
+    editNight: String? = null, onEditOpened: () -> Unit = {}) {
     val glass = LocalSkyGlass.current
     val look = glass?.look ?: SkyGlassLook.DEFAULT
     val density = LocalDensity.current
@@ -100,6 +102,12 @@ internal fun BoxScope.SkySleepPage(days: List<DayMetrics>, scroll: ScrollState, 
     val night = remember(nights, n) { if (n < 0) null else SleepPage.night(nights, n, days) }
     val trends = remember(nights) { if (nights.isEmpty()) null else SleepPage.trends(nights) }
     var editing by remember { mutableStateOf(false) }
+    // the morning notification's Edit: that night, its times editor open
+    LaunchedEffect(editNight, nights) {
+        val i = nights.indexOfLast { it.sleep?.sessionKey == editNight }
+        if (editNight == null || i < 0) return@LaunchedEffect
+        pick = i; editing = true; onEditOpened()
+    }
     val tm = rememberTextMeasurer()
 
     Box(Modifier.fillMaxSize().padding(top = headerH).clipToBounds()) {

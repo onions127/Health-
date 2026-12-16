@@ -84,21 +84,11 @@ fun MainDashboardScreen(
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) { delay(30_000); value = System.currentTimeMillis() }
     }
-    val syncing = syncState is SyncState.Connecting || syncState is SyncState.Syncing
     val syncPill = syncPillText(syncState, nowMs)
-    val pullState = rememberPullToRefreshState()
-    if (pullState.isRefreshing) {
-        LaunchedEffect(Unit) {
-            syncCoordinator.sync("PULL").join()
-            pullState.endRefresh()
-        }
-    }
 
     // Navigation & UI state
     var currentTab by remember { mutableStateOf(MainTab.TODAY) }
     var activeDetailMetric by remember { mutableStateOf<String?>(null) }
-    var sleepNightIdx by remember { mutableStateOf<Int?>(null) } // a night opened from Sleep Trends
-    var editNightKey by remember { mutableStateOf<String?>(null) } // open that night's editor (notification Edit)
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var checkStep by remember { mutableStateOf(CheckFlowStep.NONE) }
     var checkCountdown by remember { mutableStateOf(60) }
@@ -121,8 +111,6 @@ fun MainDashboardScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var dailyExpanded by remember { mutableStateOf(false) }
-    var recoveryExpanded by remember { mutableStateOf(false) }
     var viewingHistoryDayIndex by remember { mutableStateOf<Int?>(null) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
 
@@ -137,9 +125,7 @@ fun MainDashboardScreen(
     var useMetricUnits by remember { mutableStateOf(settings.useMetricUnits) }
 
     var profileName by remember { mutableStateOf(settings.profileName) }
-    var skyPreview by remember { mutableStateOf(settings.skyPreview) }
     var syncMin by remember { mutableStateOf(settings.backgroundSyncMin) }
-    var showSky by remember { mutableStateOf(false) }
 
     // System back (button or edge swipe) does what the on-screen back does, innermost screen first.
     BackHandler(
@@ -149,7 +135,6 @@ fun MainDashboardScreen(
         when {
             activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
             checkStep != CheckFlowStep.NONE -> checkStep = CheckFlowStep.NONE
-            sleepNightIdx != null -> sleepNightIdx = null
             activeDetailMetric != null -> activeDetailMetric = null
             viewingHistoryDayIndex != null -> viewingHistoryDayIndex = null
             else -> currentTab = MainTab.TODAY
@@ -191,27 +176,17 @@ fun MainDashboardScreen(
                 .background(HealthColors.BgDeep)
                 .padding(16.dp)
         ) {
-            Text("Loading your data…", color = HealthColors.TextSecondary, fontSize = HealthType.Small)
+            if (loadFailed) HealthCard(onClick = { viewModel.refresh() }) {
+                Text("Couldn't load data · Retry", color = HealthColors.ScoreCoral, fontSize = HealthType.Small, fontWeight = FontWeight.Medium)
+            }
+            else Text("Loading your data…", color = HealthColors.TextSecondary, fontSize = HealthType.Small)
         }
         return
     }
 
     val today = days.last()
-    if (showSky) {   // Sky (preview), full screen
-        com.jcwear.coach.ui.sky.SkyPreviewScreen(readiness = today.readiness, onBack = { showSky = false })
-        return
-    }
-    LaunchedEffect(openNightKey, days) {
-        val key = openNightKey ?: return@LaunchedEffect
-        val idx = days.indexOfLast { it.sleep?.sessionKey == key }
-        if (idx >= 0) {
-            activeDetailMetric = "sleepTrends"
-            sleepNightIdx = idx
-            editNightKey = key
-        }
-        onNightOpened()
-    }
-    val activeDay = viewingHistoryDayIndex?.let { days.getOrNull(it) } ?: today
+    // the morning notification's Edit opens that night on the Sleep tab (SkySleepPage opens its editor)
+    LaunchedEffect(openNightKey) { if (openNightKey != null) { activeDetailMetric = null; viewingHistoryDayIndex = null; currentTab = MainTab.SLEEP } }
     // Coach and backup get real days only, newest first.
     val recentReal = days.filter { it.hasData }.reversed().take(30)
 
@@ -273,7 +248,6 @@ fun MainDashboardScreen(
                 homelabUrl = homelabUrl,
                 useMetricUnits = useMetricUnits,
                 historyDays = days.count { it.hasData },
-                onOpenSyncSheet = { activeSheet = ActiveSheet.SYNC },
                 onBackupNow = {
                     if (homelabUrl.isBlank()) activeSheet = ActiveSheet.SERVER_CONFIG
                     else syncCoordinator.backupNow()
@@ -293,9 +267,6 @@ fun MainDashboardScreen(
                 onToggleMorningNotify = onToggleMorningNotify,
                 bedtime = bedtime,
                 exportStatus = exportStatus,
-                skyPreviewOn = skyPreview,
-                onToggleSkyPreview = { skyPreview = !skyPreview; settings.skyPreview = skyPreview },
-                onOpenSky = { showSky = true },
                 syncMin = syncMin,
                 onSetSyncMin = { syncMin = it; settings.backgroundSyncMin = it; com.jcwear.coach.ble.SyncWorker.schedule(context, changed = true) },
                 onExportAll = {
@@ -319,19 +290,12 @@ fun MainDashboardScreen(
                     }
                 }
     )
-    // lock plan step 5: with "Sky (preview)" on, Today, Sleep, Trends and Coach are drawn on the sky (API 29+; the other tabs keep Instrument
-    // until theirs land)
-    // a metric's page is on the sky too (MD1–MD4); Sleep's night pages are not yet
-    val skyMetric = activeDetailMetric?.takeIf { it != "sleep" && it != "sleepTrends" && sleepNightIdx == null }
-    val skyTab = skyPreview && (currentTab == MainTab.TODAY || currentTab == MainTab.SLEEP || currentTab == MainTab.TRENDS || currentTab == MainTab.COACH || currentTab == MainTab.SETTINGS) &&
-        (activeDetailMetric == null || skyMetric != null)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(HealthColors.BgDeep)
-            .nestedScroll(pullState.nestedScrollConnection)
     ) {
-        if (skyTab) com.jcwear.coach.ui.sky.SkyTabs(
+        com.jcwear.coach.ui.sky.SkyTabs(
             tab = currentTab,
             days = days,
             battery = batteryPct,
@@ -351,7 +315,7 @@ fun MainDashboardScreen(
             // on the sky, Sleep opens the Sleep tab (its night is drawn there, SL1)
             onOpenMetric = { metricId -> if (metricId == "sleep") currentTab = MainTab.SLEEP else { selectedChartDayIdx = days.lastIndex; activeDetailMetric = metricId } },
             onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
-            metric = skyMetric, range = selectedRange, onRange = { selectedRange = it },
+            metric = activeDetailMetric, range = selectedRange, onRange = { selectedRange = it },
             selIdx = selectedChartDayIdx, onSelIdx = { selectedChartDayIdx = it }, onBack = { activeDetailMetric = null },
             loadDay = { id -> viewModel.dayReadings(id, days) },
             calendarOpen = activeSheet == ActiveSheet.CALENDAR, onCloseCalendar = { activeSheet = ActiveSheet.NONE },
@@ -371,146 +335,9 @@ fun MainDashboardScreen(
             onOpenCheck = {
                 (today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second)?.let { c ->
                     checkResult = MorningCheckResult.Saved(c); checkBefore = null; checkReopened = true; checkStep = CheckFlowStep.RESULT }
-            }
-        ) else Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (loadFailed) {
-                HealthCard(onClick = { viewModel.refresh() }) {
-                    Text("Couldn't load data · Retry", color = HealthColors.ScoreCoral, fontSize = HealthType.Small, fontWeight = FontWeight.Medium)
-                }
-            }
-            when {
-                checkStep != CheckFlowStep.NONE -> {
-                    MorningCheckFlowView(
-                        step = checkStep,
-                        secondsRemaining = checkCountdown,
-                        liveHrBpm = liveFrames.lastOrNull()?.hrBpm?.takeIf { it > 0 },
-                        result = checkResult,
-                        today = today,
-                        days = days,
-                        onBeginMeasuring = {
-                            onRequestBlePermissions()
-                            checkStep = CheckFlowStep.MEASURING
-                        },
-                        onDone = { checkStep = CheckFlowStep.NONE },
-                        onRetrySave = { failed -> scope.launch { onCheckResult(syncCoordinator.retrySaveMorningCheck(failed)) } },
-                        onCancel = { checkStep = CheckFlowStep.NONE }
-                    )
-                }
-
-                activeDetailMetric != null -> {
-                    val metricId = activeDetailMetric!!
-                    val night = sleepNightIdx
-                    if (night != null) {
-                        val nightDay = days[night.coerceAtMost(days.lastIndex)]
-                        SleepDetailView(
-                            day = nightDay, days = days, onSaveLabel = viewModel::saveLabel,
-                            onBack = { sleepNightIdx = null; editNightKey = null },
-                            openEditor = editNightKey != null && editNightKey == nightDay.sleep?.sessionKey,
-                            lastSyncAt = settings.lastSyncAt
-                        )
-                    } else if (metricId == "sleepTrends") {
-                        SleepTrendsView(days = days, onOpenNight = { sleepNightIdx = it }, onBack = { activeDetailMetric = null })
-                    } else if (metricId == "sleep") {
-                        SleepDetailView(day = activeDay, days = days, onSaveLabel = viewModel::saveLabel, onBack = { activeDetailMetric = null }, lastSyncAt = settings.lastSyncAt)
-                    } else {
-                        MetricDetailView(
-                            metricId = metricId,
-                            days = days,
-                            selectedRange = selectedRange.takeIf { it != "Today" } ?: "Month",   // the old page has no Today range
-                            selectedDayIndex = selectedChartDayIdx,
-                            onSelectRange = { selectedRange = it },
-                            onSelectDayIndex = { selectedChartDayIdx = it },
-                            onBack = { activeDetailMetric = null }
-                        )
-                    }
-                }
-
-                currentTab == MainTab.TODAY -> {
-                    TodayTabView(
-                        day = activeDay,
-                        days = days,
-                        isHistoricalView = viewingHistoryDayIndex != null,
-                        morningCheck = today.morningCheck ?: savedCheck?.takeIf { it.first == today.date }?.second,
-                        dailyExpanded = dailyExpanded,
-                        recoveryExpanded = recoveryExpanded,
-                        syncPill = syncPill,
-                        syncing = syncing,
-                        batteryPct = batteryPct,
-                        useMetricUnits = useMetricUnits,
-                        userName = profileName,
-                        onSyncPillClick = {
-                            when ((syncState as? SyncState.Failed)?.reason) {
-                                SyncFailureReason.PERMISSION_MISSING -> onRequestBlePermissions() // sync starts once granted
-                                SyncFailureReason.BLUETOOTH_OFF -> context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                                else -> syncCoordinator.sync("RETRY")
-                            }
-                        },
-                        onExitHistory = { viewingHistoryDayIndex = null },
-                        onStartMorningCheck = { checkStep = CheckFlowStep.INTRO },
-                        onOpenVerdictSheet = { activeSheet = ActiveSheet.VERDICT },
-                        onToggleDailyExpand = { dailyExpanded = !dailyExpanded },
-                        onToggleRecoveryExpand = { recoveryExpanded = !recoveryExpanded },
-                        lastSyncAt = settings.lastSyncAt,
-                        onOpenMetricDetail = { metricId ->
-                            selectedChartDayIdx = viewingHistoryDayIndex ?: days.lastIndex
-                            activeDetailMetric = metricId
-                        }
-                    )
-                }
-
-                // the Sleep tab exists on the sky only; with the switch off (or API < 29) it shows the shipped Sleep Trends
-                currentTab == MainTab.SLEEP -> SleepTrendsView(days = days, onOpenNight = { sleepNightIdx = it; activeDetailMetric = "sleepTrends" }, onBack = { currentTab = MainTab.TODAY })
-
-                currentTab == MainTab.TRENDS -> {
-                    TrendsTabView(
-                        days = days,
-                        onOpenCalendar = { activeSheet = ActiveSheet.CALENDAR },
-                        onOpenMetricDetail = { metricId ->
-                            selectedChartDayIdx = days.lastIndex
-                            activeDetailMetric = metricId
-                        }
-                    )
-                }
-
-                currentTab == MainTab.COACH -> {
-                    CoachTabView(
-                        messages = chatMessages,
-                        recoveryChip = today.recovery?.let { r ->
-                            MetricInsights.chip(Metrics.recovery, days, today.date, unitSystemOf(useMetricUnits)).let { (t, _) -> "Recovery $r · $t" to Status.NORMAL }
-                        },
-                        inputText = customCoachInput,
-                        onInputChange = { customCoachInput = it },
-                        onAskQuestion = askCoach,
-                        onAskInClaudeProApp = handOffToClaude
-                    )
-                }
-
-                currentTab == MainTab.SETTINGS -> {
-                    SettingsTabView(settingsUi)
-                }
-            }
-        }
-
-        if (!skyTab) PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
-
-        // Bottom Navigation Bar (4 tabs: Today · Trends · Coach · Settings); the sky Today draws its own on glass
-        if (!skyTab) BottomNavBar(
-            activeTab = currentTab,
-            onSelectTab = { tab ->
-                activeDetailMetric = null
-                sleepNightIdx = null
-                checkStep = CheckFlowStep.NONE
-                currentTab = tab
             },
-            modifier = Modifier.align(Alignment.BottomCenter)
+            editNight = openNightKey, onEditOpened = onNightOpened
         )
-
         val saveServerConfig = { url: String, token: String, key: String ->
             settings.homelabBaseUrl = url
             settings.homelabApiToken = token
@@ -519,34 +346,9 @@ fun MainDashboardScreen(
             homelabToken = settings.homelabApiToken
             anthropicKey = settings.anthropicApiKey
         }
-        // on the sky the Calendar is its own glass sheet (SkyTabs), and the server is a dialog like Settings' other edits (ST1)
-        if (skyTab && activeSheet == ActiveSheet.SERVER_CONFIG)
+        // the Calendar is its own glass sheet (SkyTabs); the server is a dialog like Settings' other edits (ST1)
+        if (activeSheet == ActiveSheet.SERVER_CONFIG)
             ServerConfigDialog(homelabUrl, homelabToken, anthropicKey, saveServerConfig) { activeSheet = ActiveSheet.NONE }
-        else if (activeSheet != ActiveSheet.NONE && !(skyTab && activeSheet == ActiveSheet.CALENDAR)) {
-            BottomSheetOverlay(
-                sheet = activeSheet,
-                connectionState = connState,
-                syncStatusText = syncPill.first,
-                batteryPct = batteryPct,
-                day = activeDay,
-                days = days,
-                homelabUrl = homelabUrl,
-                homelabToken = homelabToken,
-                anthropicKey = anthropicKey,
-                onSaveServerConfig = saveServerConfig,
-                onTriggerSync = {
-                    onRequestBlePermissions()
-                    syncCoordinator.sync("MANUAL")
-                    activeSheet = ActiveSheet.NONE
-                },
-                onSelectHistoryDay = { idx ->
-                    viewingHistoryDayIndex = idx.takeIf { it != days.lastIndex }
-                    activeSheet = ActiveSheet.NONE
-                    currentTab = MainTab.TODAY
-                },
-                onDismiss = { activeSheet = ActiveSheet.NONE }
-            )
-        }
     }
     }
     }

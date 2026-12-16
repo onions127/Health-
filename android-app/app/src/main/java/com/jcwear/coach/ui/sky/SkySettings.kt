@@ -130,7 +130,6 @@ internal fun BoxScope.SkySettingsPage(a: SkySettingsArgs, scroll: ScrollState, f
                         if (s.homelabUrl.isNotBlank()) SmallButton("Edit", look, s.onEditServerUrl) else Chevron(look) }
                     Row_("Units", "Distance, weight, temperature", look, onClick = s.onToggleUnits) { Value(if (s.useMetricUnits) "Metric" else "Imperial", look) }
                     Row_("Export all data", s.exportStatus ?: "Every table, as a zip to share", look, onClick = s.onExportAll) { Chevron(look) }
-                    s.onToggleSkyPreview?.let { t -> Row_("Sky (preview)", "The new live sky, while it is being built", look, onClick = t) { Toggle(s.skyPreviewOn, look, t) } }
                 }
                 Group("About", look) { Row_("Health++", "${s.historyDays} days of band data", look) { } }
             }

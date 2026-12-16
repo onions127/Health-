@@ -28,7 +28,7 @@ Health++ is a personal recovery/readiness companion app for a JCWear band (Andro
 
 | Path | What |
 |---|---|
-| `DESIGN.md` | **Sky Glass** (lock plan step 4, 2026-11-28): the app design for the screens on the sky; Instrument (R6.2) stays on the old screens until the switch goes. |
+| `DESIGN.md` | **Sky Glass** (lock plan step 4, 2026-11-28): the app design; every screen is on the sky since step 6 (SW1, 2026-12-16), Instrument (R6.2) and the switch are gone. |
 | `docs/design-exploration/BRIEF.md` | Approved brief v1 (job, feel, rules). |
 | `docs/design-exploration/LOG.md` | Round-by-round decisions R0 → 3.14. Append a section per round. |
 | `docs/design-exploration/PLAN-sky.md` | Sky grammar, SkyState, body → sky mapping, decisions D1–D6. |
