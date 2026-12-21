@@ -2143,3 +2143,10 @@ Open with the pick: what the answers do (shown beside the scores only, or a part
 - 213 unit tests pass. Lint has 2 errors, both older and not from this change (`SkyRenderer` HalfFloat, manifest CoarseFineLocation).
 - **Phone (S21, debug build):** Today (00:50, night), the Edit intent for the night of 16 Dec (the Sleep tab, that night, the editor open; cancelled, nothing saved), Settings (no Sky row), the Home server dialog, Back, Trends, the HRV page, Coach. No crash.
 - **Not checked:** a real Android 8–9 device.
+
+## PF7 · Day series load: band times and sleep stitching (2026-12-21, performance)
+- **Changed** (`SleepAndReadinessEngine`): `parseDateTime` reads the band's one format (`yyyy-MM-ddTHH:mm:ss`) by hand, else the formatter as before; `stitchSleepSessions` works on minute numbers (one sorted `LongArray`, first stage per minute wins as before) and makes a `LocalDateTime` only per kept epoch.
+- **Same results:** old and new side by side on the S21 history repeated to ~7 months: the same 492 sessions and the same answer for 127 161 times, invalid ones included (Feb 30, hour 24, other formats). 214 unit tests pass.
+- **PC (JVM, same data):** time parsing 137 → 13 ms, stitching 113 → 51 ms, `buildDaySeries` 313 → 88 ms; interpreter only (`-Xint`): 12.3 s → 1.8 s.
+- **S21, `series_load_ms`, cold starts, 214 days:** debug 2.1–2.4 s → 1.3–1.6 s; bench (R8, as installed) ~0.3 s (0.29–0.50) → ~0.15 s (0.13–0.39). Debug old → bench new: ~15x.
+- The phone now runs the bench build.
