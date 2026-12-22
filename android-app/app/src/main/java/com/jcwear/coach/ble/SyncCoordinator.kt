@@ -6,6 +6,7 @@ import com.jcwear.coach.data.CleanupJob
 import com.jcwear.coach.data.HomelabClient
 import com.jcwear.coach.domain.DayMetrics
 import com.jcwear.coach.domain.MorningCheck
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -38,6 +39,8 @@ data class MorningReading(val rmssdMs: Double, val estimated: Boolean)
 /** Outcome of a morning check (R1). Only [Saved] means the value is in the database. */
 sealed interface MorningCheckResult {
     data object MeasureFailed : MorningCheckResult
+    /** The band did not answer before the check could start (MC2). */
+    data object NoBand : MorningCheckResult
     data class Saved(val check: MorningCheck) : MorningCheckResult
     /** Measured but not stored; [SyncCoordinator.retrySaveMorningCheck] retries the write without re-measuring. */
     data class SaveFailed(val check: MorningCheck) : MorningCheckResult
@@ -82,7 +85,10 @@ class SyncCoordinator(
     /** Every joiner of the same run gets that run's final state (Synced or Failed). */
     @Synchronized
     fun sync(trigger: String): Deferred<SyncState> =
-        current?.takeIf { it.isActive } ?: scope.async { mutex.withLock { run(trigger); _state.value } }.also { current = it }
+        current?.takeIf { it.isActive }
+            // Reopening the app minutes after a good sync doesn't sync again (A05); Sync now and pull still do.
+            ?: if (trigger == "OPEN" && settings.lastSyncAt > 0 && now() - settings.lastSyncAt < OPEN_GAP_MS) CompletableDeferred(_state.value)
+            else scope.async { mutex.withLock { run(trigger); _state.value } }.also { current = it }
 
     /** Adds [key] to the newest Recent syncs event (e.g. the morning notifier's outcome). */
     @Synchronized
@@ -94,7 +100,7 @@ class SyncCoordinator(
         _recent.value = settings.recentSyncsJson
     }
 
-    /** Backup only (Settings → Back up now), under the same lock. */
+    /** Backup only (Settings → Back up now), under the same lock; runs even if today's backup is done. */
     fun backupNow(): Job = scope.launch {
         mutex.withLock {
             val event = JSONObject().put("at", now()).put("trigger", "BACKUP")
@@ -106,7 +112,10 @@ class SyncCoordinator(
     /** Morning Check under the same lock, so it never overlaps a sync. */
     suspend fun morningCheck(): MorningCheckResult = mutex.withLock {
         val reading = try {
-            connectWithRetry()
+            try { connectWithRetry() } catch (e: SyncFailure) {
+                Log.w(TAG, "Morning check: band not found: $e")
+                return@withLock MorningCheckResult.NoBand
+            }
             band.morningCheck60s()
         } catch (e: SyncFailure) {
             Log.w(TAG, "Morning check failed: $e")
@@ -125,12 +134,17 @@ class SyncCoordinator(
     /** NonCancellable: leaving the screen (Back) the moment the band finishes must not drop the measurement. */
     private suspend fun save(check: MorningCheck): MorningCheckResult = withContext(Dispatchers.IO + NonCancellable) {
         if (saveMorningCheck(check)) {
+            if (unsavedCheck == check) unsavedCheck = null
             onDataChanged()
             MorningCheckResult.Saved(check)
         } else {
+            unsavedCheck = check
             MorningCheckResult.SaveFailed(check)
         }
     }
+
+    /** A check measured but not stored, written again after the next sync (MC2 "Later: retry on the next sync"); this process only. */
+    @Volatile private var unsavedCheck: MorningCheck? = null
 
     private suspend fun connectWithRetry() {
         try {
@@ -163,11 +177,20 @@ class SyncCoordinator(
             band.disconnect()
             event.put("ms", now() - started)
         }
+        unsavedCheck?.let { save(it) }
         onDataChanged()
         if ((_state.value as? SyncState.Failed)?.reason.let { it == null || it == SyncFailureReason.HISTORY_TIMEOUT }) {
-            backup(event)
+            // Once a day to spare sterver: the first good backup of the local day; a failed one retries next sync.
+            if (homelab.isConfigured && sameDay(settings.lastBackupAt, now())) event.put("backup", "done today")
+            else backup(event)
         }
         record(event)
+    }
+
+    private fun sameDay(a: Long, b: Long): Boolean {
+        if (a <= 0) return false
+        val zone = java.time.ZoneId.systemDefault()
+        return java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
     }
 
     private fun backup(event: JSONObject) {
@@ -178,6 +201,14 @@ class SyncCoordinator(
             settings.lastBackupAt = now()
             settings.lastBackupError = ""
             event.put("backup", "OK")
+            try {
+                homelab.syncUserEntries().takeIf { it > 0 }?.let { event.put("restored entries", it) }
+                event.put("entries", "OK")
+            } catch (e: Exception) {
+                if (e !is IOException && e !is org.json.JSONException) throw e
+                Log.w(TAG, "User entries not backed up", e) // e.g. server not updated yet: the rest of the backup stands
+                event.put("entries", "FAILED: ${(e as? HomelabClient.HttpError)?.code?.let { "server error $it" } ?: e.message}")
+            }
             try {
                 cleanup.runServerSteps(homelab) { days }
             } catch (e: Exception) {
@@ -212,5 +243,6 @@ class SyncCoordinator(
 
     companion object {
         private const val TAG = "SyncCoordinator"
+        const val OPEN_GAP_MS = 10 * 60_000L
     }
 }

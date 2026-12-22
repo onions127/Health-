@@ -129,6 +129,18 @@ class DailyReadinessSummaryRow(Base):
     steps = Column(Integer)
 
 
+class UserEntryRow(Base):
+    """What the user typed and the band can't resend: sleep fixes, weight, morning checks, check-ins.
+    One row per (kind, key); data is the phone's row as JSON. The phone is the truth: a sync overwrites."""
+    __tablename__ = "user_entries"
+    kind = Column(String(32), primary_key=True)
+    key = Column(String(64), primary_key=True)
+    data_json = Column(Text, default="{}")
+
+
+USER_ENTRY_KINDS = {"sleep_labels", "weight_logs", "morning_checks", "check_ins"}
+
+
 RAW_TABLES = {
     "sleep_blocks": SleepBlockRow,
     "hrv_logs": HrvLogRow,
@@ -234,6 +246,12 @@ class DailySummaryPayload(BaseModel):
     steps: int | None = None
 
 
+class UserEntryPayload(BaseModel):
+    kind: str
+    key: str
+    data: dict[str, Any]
+
+
 class SyncBatchPayload(BaseModel):
     sleep_blocks: list[SleepBlockPayload] = Field(default_factory=list)
     hrv_logs: list[HrvLogPayload] = Field(default_factory=list)
@@ -242,6 +260,7 @@ class SyncBatchPayload(BaseModel):
     temp_logs: list[TempLogPayload] = Field(default_factory=list)
     step_logs: list[StepLogPayload] = Field(default_factory=list)
     daily_summaries: list[DailySummaryPayload] = Field(default_factory=list)
+    user_entries: list[UserEntryPayload] = Field(default_factory=list)
 
 
 class ChatMessage(BaseModel):
@@ -276,6 +295,7 @@ def sync_batch(payload: SyncBatchPayload, db: Session = Depends(get_db)):
         "temp_logs": 0,
         "step_logs": 0,
         "daily_summaries": 0,
+        "user_entries": 0,
     }
     for s in payload.sleep_blocks:
         db.merge(
@@ -337,6 +357,12 @@ def sync_batch(payload: SyncBatchPayload, db: Session = Depends(get_db)):
     for ds in payload.daily_summaries:
         db.merge(DailyReadinessSummaryRow(**ds.model_dump()))
         counts["daily_summaries"] += 1
+
+    for ue in payload.user_entries:
+        if ue.kind not in USER_ENTRY_KINDS:
+            raise HTTPException(status_code=400, detail=f"kind must be one of {sorted(USER_ENTRY_KINDS)}")
+        db.merge(UserEntryRow(kind=ue.kind, key=ue.key, data_json=json.dumps(ue.data)))
+        counts["user_entries"] += 1
 
     db.commit()
     return {"status": "synced", "upserted": counts}
@@ -404,6 +430,13 @@ def restore_all(
         "hrv_logs_count": len(hrv_rows),
         "sleep_blocks_count": len(sleep_rows),
     }
+
+
+@app.get("/api/v1/user-entries", dependencies=[Depends(verify_token)])
+def user_entries(db: Session = Depends(get_db)):
+    """Every user entry (a few hundred rows at most), for the phone to fill in what it is missing."""
+    rows = db.query(UserEntryRow).order_by(UserEntryRow.kind, UserEntryRow.key).all()
+    return {"entries": [{"kind": r.kind, "key": r.key, "data": json.loads(r.data_json or "{}")} for r in rows]}
 
 
 @app.post("/api/v1/purge-seeded", dependencies=[Depends(verify_token), Depends(require_secured_server)])

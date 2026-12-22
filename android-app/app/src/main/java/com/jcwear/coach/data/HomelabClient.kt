@@ -50,6 +50,17 @@ class HomelabClient(private val db: LocalHealthDatabase, private val settings: A
         return added
     }
 
+    /**
+     * UB1: the user's own entries (sleep fixes, weight, morning checks, check-ins). Fills in any the phone is missing
+     * (after a reinstall), then sends them all; the server keeps one copy per key. Returns rows restored.
+     */
+    fun syncUserEntries(): Int {
+        val got = call("GET", "/api/v1/user-entries").getJSONArray("entries")
+        val restored = db.insertUserEntries((0 until got.length()).map { got.getJSONObject(it) })
+        db.userEntries().chunked(500).forEach { call("POST", "/api/v1/sync", JSONObject().put("user_entries", JSONArray(it))) }
+        return restored
+    }
+
     fun purgeSeeded(): JSONObject = call("POST", "/api/v1/purge-seeded", JSONObject())
 
     fun deleteSummaries(dates: List<String>) {

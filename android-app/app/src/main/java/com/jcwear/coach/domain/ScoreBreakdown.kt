@@ -48,7 +48,11 @@ const val MIN_READINESS_BASE_DAYS = 3
  */
 fun readinessParts(
     hrv: Double?, rhr: Double?, hrvBase: Double?, rhrBase: Double?,
-    sleepScore: Int?, spo2: Double?, tempDelta: Double?, hrvNote: String? = null
+    sleepScore: Int?, spo2: Double?, tempDelta: Double?, hrvNote: String? = null,
+    /** CK1: the morning's felt overall and soreness, 0-100 ([CheckIn.feelValue]); a 15% part when answered. */
+    feel: Double? = null,
+    /** CK2: feeling sick caps readiness ([CheckIn.readinessCap]); [feelDetail] says what was answered. */
+    cap: Int? = null, feelDetail: String? = null
 ): ScoreBreakdown? {
     if (hrv == null || rhr == null || hrvBase == null || rhrBase == null) return null
     val parts = mutableListOf(
@@ -74,9 +78,11 @@ fun readinessParts(
             ).joinToString(" · ")
         )
     } else ScorePart("Blood oxygen and skin temp", 0.0, 0.0, counted = false)
+    parts += if (feel != null) ScorePart("How you feel", 0.15, feel, detail = feelDetail ?: "Your morning check-in")
+    else ScorePart("How you feel", 0.0, 0.0, counted = false)
     return ScoreBreakdown(
-        parts, basis = "HRV, resting HR, sleep and vitals",
-        divisor = parts.filter { it.counted }.sumOf { it.weight }, floor = 1
+        parts, basis = "HRV, resting HR, sleep and vitals" + (cap?.let { " · capped at $it while you feel sick" } ?: ""),
+        divisor = parts.filter { it.counted }.sumOf { it.weight }, floor = 1, cap = cap
     )
 }
 
@@ -98,13 +104,27 @@ fun partsFor(metricId: String, day: DayMetrics): ScoreBreakdown? = when (metricI
     else -> null
 }
 
-fun recoveryParts(hrv: Double, rhr: Double) = ScoreBreakdown(
-    listOf(
-        ScorePart("HRV ${hrv.roundToInt()} ms × 0.92", 0.92, hrv, PartUnit.POINTS),
-        ScorePart("Resting HR: (90 − ${rhr.roundToInt()}) × 0.72", 0.72, 90 - rhr, PartUnit.POINTS)
-    ),
-    basis = "HRV and resting HR, today"
-)
+/**
+ * Recovery against your last 30 days (SR2, 2026-12-14; was 0.92 × HRV + 0.72 × (90 − RHR), which scored a resting HR
+ * 11 over normal 98): 70 + 12 × HRV z (ln HRV, SD at least 0.08) − 8 × resting HR z (SD at least 2 bpm).
+ * [prior] = (HRV, resting HR) of the days before; null under [MIN_READINESS_BASE_DAYS]. Same as scores.js `recovery`.
+ */
+fun recoveryParts(hrv: Double, rhr: Double, prior: List<Pair<Double, Double>>): ScoreBreakdown? {
+    if (prior.size < MIN_READINESS_BASE_DAYS) return null
+    fun meanSd(v: List<Double>): Pair<Double, Double> { val m = v.average(); return m to kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size) }
+    val (mh, sh) = meanSd(prior.map { kotlin.math.ln(it.first) })
+    val (mr, sr) = meanSd(prior.map { it.second })
+    val hrvPts = 12 * (kotlin.math.ln(hrv) - mh) / maxOf(sh, 0.08)
+    val rhrPts = -8 * (rhr - mr) / maxOf(sr, 2.0)
+    return ScoreBreakdown(
+        listOf(
+            ScorePart("Your normal day", 1.0, 70.0, PartUnit.POINTS),
+            ScorePart("HRV ${hrv.roundToInt()} ms", 1.0, hrvPts, PartUnit.POINTS, detail = "your average ${kotlin.math.exp(mh).roundToInt()} ms"),
+            ScorePart("Resting HR ${rhr.roundToInt()}", 1.0, rhrPts, PartUnit.POINTS, detail = "your average ${mr.roundToInt()}")
+        ),
+        basis = "HRV and resting HR against your last ${prior.size} days"
+    )
+}
 
 fun dailyParts(readiness: Int, sleepScore: Int, strain100: Int) = ScoreBreakdown(
     listOf(
@@ -113,4 +133,9 @@ fun dailyParts(readiness: Int, sleepScore: Int, strain100: Int) = ScoreBreakdown
         ScorePart("Strain", 0.22, strain100.toDouble())
     ),
     basis = "Readiness, sleep and strain"
+)
+
+/** CK1: the morning's felt sleep quality (0-100) as a 20% part; the band's parts share the other 80%. Unchanged without it. */
+fun ScoreBreakdown.withSleepFelt(felt: Double?, word: String? = null): ScoreBreakdown = if (felt == null) this else copy(
+    parts = parts.map { it.copy(weight = it.weight * 0.8) } + ScorePart("How you slept", 0.20, felt, detail = word?.let { "You said: $it" } ?: "Your morning check-in")
 )

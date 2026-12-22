@@ -71,8 +71,14 @@ internal fun WeightLogScope(viewModel: DashboardViewModel, days: List<DayMetrics
     logger.profileKg = profileKg
 
     CompositionLocalProvider(LocalWeightLogger provides logger, content = content)
-    logger.sheet?.let { WeightLogSheet(it, onSave = { scope.launch { logger.save() } }, onDismiss = logger::close) }
-    Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) { SnackbarHost(snackbar) }
+    if (!logger.skySheet) logger.sheet?.let { WeightLogSheet(it, onSave = { scope.launch { logger.save() } }, onDismiss = logger::close) }
+    Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        // on the sky (WL1, WT1): solid ink, so it never melts into the glass under it
+        if (logger.skySheet) SnackbarHost(snackbar) { data ->
+            androidx.compose.material3.Snackbar(data, modifier = Modifier.padding(horizontal = 12.dp), shape = RoundedCornerShape(18.dp),
+                containerColor = SkyColors.Snack, contentColor = androidx.compose.ui.graphics.Color.White, actionColor = SkyColors.SnackAction)
+        } else SnackbarHost(snackbar)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,7 +128,14 @@ private fun WeightLogSheet(s: WeightLogSheetState, onSave: () -> Unit, onDismiss
             )
         }
     }
-    if (pickDate) {
+    if (pickDate) WeightDatePicker(s) { pickDate = false }
+}
+
+/** The day to log for: any day in the loaded series. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WeightDatePicker(s: WeightLogSheetState, onDone: () -> Unit) {
+    run {
         val picker = rememberDatePickerState(
             initialSelectedDateMillis = s.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
@@ -133,91 +146,14 @@ private fun WeightLogSheet(s: WeightLogSheetState, onSave: () -> Unit, onDismiss
             }
         )
         DatePickerDialog(
-            onDismissRequest = { pickDate = false },
+            onDismissRequest = onDone,
             confirmButton = {
                 TextButton(onClick = {
                     picker.selectedDateMillis?.let { s.pickDate(pickerMillisToLocalDate(it)) }
-                    pickDate = false
+                    onDone()
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
         ) { DatePicker(picker) }
-    }
-}
-
-@Composable
-internal fun LogWeightButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = "Log weight" },
-        contentAlignment = Alignment.Center
-    ) { Text("+", color = HealthColors.AccentAmber, fontSize = HealthType.Body, fontWeight = FontWeight.SemiBold) }
-}
-
-/** Trends, last card: latest weight, the change against a week or more ago, and the smoothed line. */
-@Composable
-internal fun WeightTrendCard(days: List<DayMetrics>, onOpenDetail: () -> Unit) {
-    val logger = LocalWeightLogger.current ?: return
-    val units = LocalUnitSystem.current
-    val logged = days.filter { it.weightLog != null }
-    val latest = logged.lastOrNull()
-    HealthCard(onClick = { if (latest == null) logger.open() else onOpenDetail() }) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Weight", color = HealthColors.TextPrimary, fontSize = HealthType.Body, fontWeight = FontWeight.Medium)
-                if (latest == null) {
-                    Text(
-                        "Log your weight" + (logger.profileKg?.let { " · profile ${Units.weight(it, units)}" } ?: ""),
-                        color = HealthColors.TextSecondary, fontSize = HealthType.Small
-                    )
-                } else {
-                    Text(
-                        "${Units.weight(latest.weightKg!!, units)} · ${dayMonth(latest.date)}",
-                        color = HealthColors.TextPrimary, fontSize = HealthType.Body, fontWeight = FontWeight.Medium
-                    )
-                    (weightChangeText(days, units) ?: "Log again to see a change".takeIf { logged.size == 1 })
-                        ?.let { Text(it, color = HealthColors.TextSecondary, fontSize = HealthType.Small) }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (logged.size >= 2) MiniSparklineCanvas(
-                    values = weightLine(days).map { it.second.toFloat() }, normalMin = null, normalMax = null,
-                    color = HealthColors.TextSecondary, lastDotColor = HealthColors.TextSecondary
-                )
-                LogWeightButton { logger.open() }
-            }
-        }
-    }
-}
-
-/** Profile: "Weight · 78.4 kg · 12 Nov" opens the log sheet. Without a log it shows the profile weight, undated. */
-@Composable
-internal fun WeightProfileRow() {
-    val logger = LocalWeightLogger.current ?: return
-    val units = LocalUnitSystem.current
-    val latest = logger.days.lastOrNull { it.weightLog != null }
-    val text = latest?.let { "Weight · ${Units.weight(it.weightKg!!, units)} · ${dayMonth(it.date)}" }
-        ?: logger.profileKg?.let { "Weight · ${Units.weight(it, units)}" } ?: "Weight · not set"
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(HealthShapes.Small).clickable { logger.open() },
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text, color = HealthColors.TextPrimary, fontSize = HealthType.Body)
-        Text("›", color = HealthColors.TextSecondary, fontSize = HealthType.Body, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Weight detail, selected-day row: "Edit · Delete" for a logged day, "No entry · Log" otherwise. */
-@Composable
-internal fun WeightDayActions(day: DayMetrics) {
-    val logger = LocalWeightLogger.current ?: return
-    val scope = rememberCoroutineScope()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (day.weightLog != null) {
-            TextButton(onClick = { logger.open(day.date) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") }
-            TextButton(onClick = { scope.launch { logger.remove(day.date) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Delete") }
-        } else {
-            Text("No entry", color = HealthColors.TextSecondary, fontSize = HealthType.Small)
-            TextButton(onClick = { logger.open(day.date) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Log") }
-        }
     }
 }

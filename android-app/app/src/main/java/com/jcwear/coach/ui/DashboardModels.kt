@@ -109,15 +109,10 @@ object HealthColors {
     }
 }
 
-enum class MainTab { TODAY, TRENDS, COACH, SETTINGS }
-enum class ActiveSheet { NONE, SYNC, VERDICT, CALENDAR, SERVER_CONFIG }
+/** SLEEP: a tab of the sky screens only (S1); the old screens reach sleep from Today. */
+enum class MainTab { TODAY, SLEEP, TRENDS, COACH, SETTINGS }
+enum class ActiveSheet { NONE, CALENDAR, SERVER_CONFIG }
 enum class CheckFlowStep { NONE, INTRO, MEASURING, RESULT }
-
-fun formatSleepHm(totalMin: Int): String {
-    val hrs = totalMin / 60
-    val mins = totalMin % 60
-    return "${hrs}h ${mins.toString().padStart(2, '0')}m"
-}
 
 /** Short day label, e.g. "Thu 12 Nov". */
 val DayMetrics.label: String get() = date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
@@ -161,6 +156,22 @@ fun syncPillText(state: SyncState, nowMs: Long): Pair<String, Boolean> = when (s
         SyncFailureReason.GATT_ERROR -> "Couldn't connect · Retry"
         SyncFailureReason.HISTORY_TIMEOUT -> "Sync incomplete · Retry"
     } to true
+}
+
+/** The sync line under the battery in Today's header: a few characters, so the header still fits a 360 dp phone. */
+fun syncShortText(state: SyncState, nowMs: Long): String = when (state) {
+    SyncState.Idle -> "Not synced"
+    SyncState.Connecting, is SyncState.Syncing -> "Syncing…"
+    is SyncState.Failed -> "Sync failed"
+    is SyncState.Synced -> {
+        val min = (nowMs - state.at).coerceAtLeast(0) / 60_000
+        "Synced " + when {
+            min < 1 -> "now"
+            min < 60 -> "${min}m"
+            min < 48 * 60 -> "${min / 60}h"
+            else -> "${min / (24 * 60)}d"
+        }
+    }
 }
 
 /** One "Recent syncs" line from a SyncCoordinator event, e.g. "13 Nov 09:12 · OPEN · OK · 1240 rows · 48 s · backup OK". */

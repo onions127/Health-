@@ -11,6 +11,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -32,6 +33,9 @@ object SleepAndReadinessEngine {
     /** W1: blocks up to this far apart are one night; 90 joins every real wake-up in history but no evening doze. */
     const val MAX_NIGHT_GAP_MIN = 90L
 
+    /** stitchSleepSessions: up to 2^24 raw minutes (32 years of nights) under a minute number below 2^39 (year 3000). */
+    private const val ORDER_BITS = 24
+    private const val ORDER_MASK = (1L shl ORDER_BITS) - 1
     data class SleepEpochMinute(
         val timestamp: LocalDateTime,
         val stageCode: Int // 0=Unstaged (ours), 1=Deep, 2=Light, 3=REM, 5=Awake
@@ -69,10 +73,14 @@ object SleepAndReadinessEngine {
 
     private val isoFormat: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
 
-    fun parseDateTime(str: String): LocalDateTime? = try {
-        LocalDateTime.parse(str, isoFormat)
-    } catch (_: Exception) {
-        null
+    /** Every band time is "yyyy-MM-ddTHH:mm:ss": read by hand (the formatter was most of the day series' load), else the formatter. */
+    fun parseDateTime(str: String): LocalDateTime? {
+        if (str.length == 19 && str[4] == '-' && str[7] == '-' && str[10] == 'T' && str[13] == ':' && str[16] == ':') {
+            fun n(i: Int, len: Int): Int { var v = 0; for (j in i until i + len) { val d = str[j] - '0'; if (d !in 0..9) return -1; v = v * 10 + d }; return v }
+            val y = n(0, 4); val mo = n(5, 2); val d = n(8, 2); val h = n(11, 2); val mi = n(14, 2); val s = n(17, 2)
+            if (y >= 0 && mo >= 0 && d >= 0 && h >= 0 && mi >= 0 && s >= 0) return try { LocalDateTime.of(y, mo, d, h, mi, s) } catch (_: java.time.DateTimeException) { null }
+        }
+        return try { LocalDateTime.parse(str, isoFormat) } catch (_: Exception) { null }
     }
 
     /** Builds a session from minute epochs (sorted, distinct). */
@@ -104,37 +112,41 @@ object SleepAndReadinessEngine {
      * The minutes between joined blocks become [STAGE_NO_DATA], so asleep + awake = time in bed.
      */
     fun stitchSleepSessions(sleepBlocks: List<SleepBlockRecord>): List<StitchedSleepSession> {
-        val rawMinutes = mutableListOf<SleepEpochMinute>()
+        // Minutes as plain numbers (minutes since 1970, clock time) until the sessions are built: the first stage seen for a
+        // minute wins, as before. LocalDateTime per raw minute made this the slowest step of the day series.
+        // Each raw minute is one Long: minute since 1970 above, the order it was read below, so a sort keeps the first one first.
+        var keys = LongArray(1024); val stages = mutableListOf<Int>(); var n = 0
         for (block in sleepBlocks.sortedBy { it.deviceTime }) {
             // shortcut: 5-min records (34-byte stride guess) are not sleep stages: 231 of 233 on the phone hold codes
             // like 82/109/215 and dates 2000-2035, and they padded nights by up to 2 h. Revisit if that packet is decoded.
             if (block.unitMinutes != 1) continue
             // Truncate seconds: overlapping blocks (02:24:01 vs 02:23:01) must collapse to the same minute, not count twice.
-            val start = parseDateTime(block.deviceTime)?.truncatedTo(ChronoUnit.MINUTES) ?: continue
-            val unit = block.unitMinutes.coerceAtLeast(1)
+            val start = parseDateTime(block.deviceTime)?.toEpochSecond(ZoneOffset.UTC)?.let { Math.floorDiv(it, 60L) } ?: continue
             for (idx in block.stages.indices) {
                 val rawStage = block.stages[idx]
-                val stage = if (rawStage == 30) J2208Protocol.STAGE_LIGHT else rawStage
-                for (m in 0 until unit) {
-                    rawMinutes.add(SleepEpochMinute(start.plusMinutes((idx * unit + m).toLong()), stage))
-                }
+                if (n == keys.size) keys = keys.copyOf(n * 2)
+                keys[n] = ((start + idx) shl ORDER_BITS) or n.toLong(); n++
+                stages.add(if (rawStage == 30) J2208Protocol.STAGE_LIGHT else rawStage)
             }
         }
-        if (rawMinutes.isEmpty()) return emptyList()
+        if (n == 0) return emptyList()
+        keys = keys.copyOf(n).apply { sort() }
 
+        fun at(min: Long) = LocalDateTime.ofEpochSecond(min * 60, 0, ZoneOffset.UTC)
         val sessions = mutableListOf<MutableList<SleepEpochMinute>>()
-        for (epoch in rawMinutes.distinctBy { it.timestamp }.sortedBy { it.timestamp }) {
+        var last = Long.MIN_VALUE
+        for (key in keys) {
+            val min = key shr ORDER_BITS
+            if (min == last) continue   // a later block's copy of a minute already taken
+            val epoch = SleepEpochMinute(at(min), stages[(key and ORDER_MASK).toInt()])
             val current = sessions.lastOrNull()
-            if (current != null && Duration.between(current.last().timestamp, epoch.timestamp).toMinutes() <= MAX_NIGHT_GAP_MIN) {
-                var gap = current.last().timestamp.plusMinutes(1)
-                while (gap.isBefore(epoch.timestamp)) {
-                    current.add(SleepEpochMinute(gap, STAGE_NO_DATA))
-                    gap = gap.plusMinutes(1)
-                }
+            if (current != null && min - last <= MAX_NIGHT_GAP_MIN) {
+                for (gap in last + 1 until min) current.add(SleepEpochMinute(at(gap), STAGE_NO_DATA))
                 current.add(epoch)
             } else {
                 sessions.add(mutableListOf(epoch))
             }
+            last = min
         }
         return sessions.map { sessionOf(it) }
     }
@@ -198,44 +210,61 @@ object SleepAndReadinessEngine {
     fun isMainSleepCandidate(onset: LocalTime): Boolean = minutesFromNoon(onset) >= 360
 
     /**
-     * Sleep score v2 (plan 1.4), 0-100: duration 40%, restorative 20%, efficiency 10%,
-     * regularity 15% (midpoint vs median of [priorMidpointsMfn]; none yet = full marks),
-     * timing 15% (asleep by 02:00 full, 0 by 04:00). Onset after 03:00 caps the score at 70.
+     * Sleep score S2 (design round BD5, adopted at lock 2026-11-24; targets SR2 2026-12-14), 0-100: duration 40%,
+     * restorative 20%, efficiency 10%, regularity 15% (midpoint vs median of [priorMidpointsMfn]: full within 15 min,
+     * 0 at 2 h; none yet = full marks), timing 15% (asleep by midnight full, 0 by 03:00). Onset after 03:00 caps it at 70.
+     * Duration 0 at 5h00 → 100 at 8h30, deep + REM 0 at 20% → 100 at 38% of staged time (under 15% = the band's
+     * light-only run: 50, SR1), efficiency 0 at 85% → 100 at 99%.
      * No stages recorded: restorative is dropped and the rest reweighted (50 / 12.5 / 18.75 / 18.75).
      */
     fun sleepScore(s: StitchedSleepSession, priorMidpointsMfn: List<Int>): Int = sleepScoreParts(s, priorMidpointsMfn).score
 
     fun sleepScoreParts(s: StitchedSleepSession, priorMidpointsMfn: List<Int>): ScoreBreakdown {
-        val duration = (s.totalSleepMin / 450.0 * 100.0).coerceIn(0.0, 100.0)
         val staged = s.deepMin + s.lightMin + s.remMin // unstaged minutes stay out of the share
         val restorativeShare = if (staged > 0) (s.deepMin + s.remMin).toDouble() / staged else 0.0
-        val restorative = (restorativeShare / 0.38 * 100.0).coerceIn(0.0, 100.0)
-        val regularity = if (priorMidpointsMfn.isEmpty()) 100.0 else {
+        val offMin = if (priorMidpointsMfn.isEmpty()) null else {
             val sorted = priorMidpointsMfn.sorted()
             val median = if (sorted.size % 2 == 1) sorted[sorted.size / 2].toDouble()
             else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
-            val off = abs(minutesFromNoon(midpoint(s).toLocalTime()) - median)
-            ((180.0 - off) / 150.0 * 100.0).coerceIn(0.0, 100.0)
+            abs(minutesFromNoon(midpoint(s).toLocalTime()) - median)
         }
-        val onset = minutesFromNoon(s.startTime.toLocalTime())
-        val timing = ((960.0 - onset) / 120.0 * 100.0).coerceIn(0.0, 100.0) // 02:00 = 840, 04:00 = 960
-        val efficiency = s.sleepEfficiencyPct.toDouble()
-        val parts = if (s.stagesAvailable) listOf(
+        return sleepScoreParts(
+            asleepMin = s.totalSleepMin.toDouble(), restorativeShare = restorativeShare,
+            efficiencyPct = s.sleepEfficiencyPct.toDouble(), offMin = offMin,
+            onsetMfn = minutesFromNoon(s.startTime.toLocalTime()), stagesAvailable = s.stagesAvailable,
+            priorNights = priorMidpointsMfn.size
+        )
+    }
+
+    /** S2 on a night's numbers ([offMin] = how far the midpoint is from your usual; null = no history yet). */
+    fun sleepScoreParts(
+        asleepMin: Double, restorativeShare: Double, efficiencyPct: Double, offMin: Double?,
+        onsetMfn: Int, stagesAvailable: Boolean, priorNights: Int
+    ): ScoreBreakdown {
+        // SR2 (2026-12-14, the user: "too stable"): stricter targets, the same in design-prototype/scores.js
+        val duration = ((asleepMin - 300.0) / 210.0 * 100.0).coerceIn(0.0, 100.0)
+        // SR1 (2026-12-14): under 15% is the band's light-only run, not a real night (bimodal on 121 staged S21 nights): half credit
+        val restorative = if (restorativeShare < 0.15) 50.0 else ((restorativeShare - 0.20) / 0.18 * 100.0).coerceIn(0.0, 100.0)
+        val efficiency = ((efficiencyPct - 85.0) / 14.0 * 100.0).coerceIn(0.0, 100.0)
+        val regularity = if (offMin == null) 100.0 else ((120.0 - offMin) / 105.0 * 100.0).coerceIn(0.0, 100.0)
+        val onset = onsetMfn
+        val timing = ((900.0 - onset) / 180.0 * 100.0).coerceIn(0.0, 100.0) // midnight = 720, 03:00 = 900
+        val parts = if (stagesAvailable) listOf(
             ScorePart("Duration", 0.40, duration),
             ScorePart("Deep + REM share", 0.20, restorative),
             ScorePart("Efficiency", 0.10, efficiency),
             ScorePart("Regular timing", 0.15, regularity),
-            ScorePart("Asleep by 02:00", 0.15, timing)
+            ScorePart("Asleep by midnight", 0.15, timing)
         ) else listOf(
             ScorePart("Duration", 0.50, duration),
             ScorePart("Efficiency", 0.125, efficiency),
             ScorePart("Regular timing", 0.1875, regularity),
-            ScorePart("Asleep by 02:00", 0.1875, timing)
+            ScorePart("Asleep by midnight", 0.1875, timing)
         )
         return ScoreBreakdown(
             parts,
             cap = 70.takeIf { onset >= 900 }, // 03:00 = 900
-            basis = "Last night + ${priorMidpointsMfn.size} nights for your routine"
+            basis = "Last night + $priorNights nights for your routine"
         )
     }
 }

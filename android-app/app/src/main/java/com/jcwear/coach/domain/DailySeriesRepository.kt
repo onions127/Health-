@@ -27,6 +27,8 @@ data class DayMetrics(
     val hrvMs: Double? = null,
     /** That day's stored 60-second check (R1), if one was done. */
     val morningCheck: MorningCheck? = null,
+    /** That morning's felt check-in (CK1), if any question was answered or skipped. */
+    val checkIn: CheckIn? = null,
     val rhrBpm: Double? = null,
     val spo2Pct: Double? = null,
     /** R3: the day's average wrist skin temperature. */
@@ -38,6 +40,8 @@ data class DayMetrics(
     /** skinTempC - skinTempBaseC; null without a baseline. Readiness uses this same number. */
     val skinTempDeltaC: Double? = null,
     val steps: Int? = null,
+    /** The running total before each hour 0..24 (StepsPace: your usual day by the hour). */
+    val stepsByHour: List<Int>? = null,
     val distanceKm: Double? = null,
     val caloriesKcal: Double? = null,
     /** True when calories come from the weight-based estimate, not the band (D10). */
@@ -67,7 +71,7 @@ class DailySeriesRepository(private val db: LocalHealthDatabase) {
     fun load(today: LocalDate, heightCm: Double? = null, profileWeightKg: Double? = null): List<DayMetrics> = buildDaySeries(
         db.getAllSleepBlocks(), db.getAllHrvRecords(), db.getAllHrRecords(),
         db.getAllSpo2Records(), db.getAllTempRecords(), db.getAllStepRecords(),
-        today, db.getAllMorningChecks(), heightCm, profileWeightKg, db.getAllSleepLabels(), db.getAllWeightLogs()
+        today, db.getAllMorningChecks(), heightCm, profileWeightKg, db.getAllSleepLabels(), db.getAllWeightLogs(), db.getAllCheckIns()
     )
 }
 
@@ -87,7 +91,8 @@ fun buildDaySeries(
     heightCm: Double? = null,
     weightKg: Double? = null,
     sleepLabels: List<SleepLabel> = emptyList(),
-    weightLogs: Map<LocalDate, WeightLog> = emptyMap()
+    weightLogs: Map<LocalDate, WeightLog> = emptyMap(),
+    checkIns: Map<LocalDate, CheckIn> = emptyMap()
 ): List<DayMetrics> {
     val logsByDate = java.util.TreeMap(weightLogs)
     fun <T> byDate(items: List<T>, time: (T) -> String, ok: (T) -> Boolean) = items
@@ -109,6 +114,20 @@ fun buildDaySeries(
         .groupBy { LocalDate.parse(it.wakeDate) }
         .mapValues { (_, s) -> s.maxBy { it.totalSleepMin } }
 
+    // HRV is the night's (BL1, the user 2026-11-28): only readings inside that night's main sleep, or without one, from 21:00 the
+    // evening before to 09:00. The band also measures HRV through the day; averaging those in made today's HRV, and the readiness
+    // built on it, drift all afternoon.
+    val hrvTimed = hrvRecords.filter { it.hrvMs in 15..200 }
+        .mapNotNull { r -> SleepAndReadinessEngine.parseDateTime(r.deviceTime)?.let { it to r.hrvMs.toDouble() } }.sortedBy { it.first }
+    val hrvTimes = hrvTimed.map { it.first }
+    fun overnightHrv(d: LocalDate): Double? {
+        val s = mainSleepByDay[d]
+        val from = s?.startTime ?: d.minusDays(1).atTime(21, 0); val to = s?.endTime ?: d.atTime(9, 0)
+        val i = hrvTimes.binarySearch(from).let { if (it < 0) -it - 1 else it }
+        val v = hrvTimed.subList(i, hrvTimed.size).asSequence().takeWhile { !it.first.isAfter(to) }.map { it.second }.toList()
+        return v.takeIf { it.isNotEmpty() }?.average()?.round1()
+    }
+
     val firstDataDay = (hrvByDay.keys + hrByDay.keys + spo2ByDay.keys + tempByDay.keys + stepsByDay.keys + mainSleepByDay.keys)
         .minOrNull()
     val start = listOfNotNull(firstDataDay, today.minusDays(89)).min()
@@ -126,17 +145,19 @@ fun buildDaySeries(
         DayMetrics(
             date = d,
             sleep = mainSleepByDay[d],
-            hrvMs = hrvByDay[d]?.map { it.hrvMs.toDouble() }?.average()?.round1(),
+            hrvMs = overnightHrv(d),
             morningCheck = morningChecks[d]?.takeIf { it.rmssdMs in MorningCheck.VALID_RMSSD_MS },
             rhrBpm = dayHr.takeIf { it.isNotEmpty() }?.sorted()
                 ?.let { s -> s.take((s.size * 0.15).roundToInt().coerceAtLeast(1)).average() }?.round1(),
             spo2Pct = spo2ByDay[d]?.map { it.spo2Pct.toDouble() }?.average()?.round1(),
             steps = steps,
+            stepsByHour = stepsByDay[d]?.let { recs -> StepsPace.byHour(recs.mapNotNull { r -> SleepAndReadinessEngine.parseDateTime(r.deviceTime)?.let { it.hour to r.steps } }) },
             distanceKm = distanceKm(steps, stepsByDay[d]?.sumOf { it.distanceKm }, heightCm),
             caloriesKcal = kcal?.first,
             caloriesEstimated = kcal?.second == true,
             strain = strain,
-            weightLog = weightLogs[d]
+            weightLog = weightLogs[d],
+            checkIn = checkIns[d]
         )
     }
 
@@ -147,7 +168,7 @@ fun buildDaySeries(
         val sleepParts = day.sleep?.let { s ->
             SleepAndReadinessEngine.sleepScoreParts(
                 s, prior14.mapNotNull { p -> p.sleep?.let { SleepAndReadinessEngine.minutesFromNoon(SleepAndReadinessEngine.midpoint(it).toLocalTime()) } }
-            )
+            ).withSleepFelt(day.checkIn?.sleepValue, CheckIn.word(CheckIn.SLEEP_WORDS, day.checkIn?.sleep))
         }
         val sleepScore = sleepParts?.score
         val todayTemp = tempDayAvg[day.date]
@@ -160,11 +181,14 @@ fun buildDaySeries(
             hrvBase = prior30.mapNotNull { it.hrvMs }.takeIf { it.size >= MIN_READINESS_BASE_DAYS }?.average(),
             rhrBase = prior30.mapNotNull { it.rhrBpm }.takeIf { it.size >= MIN_READINESS_BASE_DAYS }?.average(),
             sleepScore = sleepScore, spo2 = day.spo2Pct, tempDelta = tempDelta,
-            hrvNote = day.morningCheck?.let { if (it.estimated) "morning check, estimated" else "morning check" }
+            hrvNote = day.morningCheck?.let { if (it.estimated) "morning check, estimated" else "morning check" },
+            feel = day.checkIn?.feelValue, cap = day.checkIn?.readinessCap,
+            feelDetail = day.checkIn?.feelSummary()?.takeIf { it.isNotEmpty() }?.let { "You said: $it" }
         )
         val readiness = readinessParts?.score
         val scoreHrv = day.scoreHrvMs
-        val recoveryParts = if (scoreHrv != null && day.rhrBpm != null) recoveryParts(scoreHrv, day.rhrBpm) else null
+        val recoveryParts = if (scoreHrv != null && day.rhrBpm != null) recoveryParts(scoreHrv, day.rhrBpm,
+            prior30.mapNotNull { p -> p.hrvMs?.let { h -> p.rhrBpm?.let { h to it } } }) else null
         val strain100 = day.strain100
         val dailyParts = if (readiness != null && sleepScore != null && strain100 != null) dailyParts(readiness, sleepScore, strain100) else null
         day.copy(

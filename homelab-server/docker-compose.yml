@@ -1,6 +1,6 @@
 # JCWear Coach API on sterver.
 # - Own SQLite DB on the SSD (never shares Immich's Postgres).
-# - Bound to loopback only; reached via Tailscale Serve (https://sterver.tail24d7a.ts.net:8443).
+# - Bound to loopback only; reached via Tailscale Serve (https://sterver.tail24d7a.ts.net:8446), tailnet only.
 # - Port 8421 because 8420 is taken by stavsboard.
 services:
   jcwear-coach-api:

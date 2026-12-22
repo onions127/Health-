@@ -28,8 +28,8 @@ class SleepScoreTest {
 
     @Test
     fun regularNightScoresHigh() {
-        val s = night("2026-11-11T23:00:00", 450)
-        val history = List(14) { mfn(2, 45) } // 23:00-06:30 midpoint
+        val s = night("2026-11-11T23:00:00", 510)   // SR2: 100 for duration at 8h30
+        val history = List(14) { mfn(3, 15) } // 23:00-07:30 midpoint
         assertTrue(SleepAndReadinessEngine.sleepScore(s, history) >= 85)
     }
 
@@ -77,7 +77,7 @@ class SleepScoreTest {
 
     @Test
     fun cappedLateNightBreakdownMatchesScore() {
-        val s = night("2026-11-12T03:15:00", 450)
+        val s = night("2026-11-12T03:15:00", 600)   // long enough that the parts pass 70 (SR2)
         val b = SleepAndReadinessEngine.sleepScoreParts(s, emptyList())
         assertEquals(70, b.cap)
         assertTrue(b.parts.sumOf { it.points } > 70) // the cap is what limits it
@@ -93,7 +93,7 @@ class SleepScoreTest {
             listOf(SleepBlockRecord("2026-11-11T23:00:00", 1, 450, 0, 0, 0, 0, List(450) { J2208Protocol.STAGE_LIGHT }, "t"))
         ).single()
         val b = SleepAndReadinessEngine.sleepScoreParts(light, listOf(mfn(2, 45)))
-        assertEquals(listOf("Duration", "Efficiency", "Regular timing", "Asleep by 02:00"), b.parts.map { it.label })
+        assertEquals(listOf("Duration", "Efficiency", "Regular timing", "Asleep by midnight"), b.parts.map { it.label })
         assertEquals(1.0, b.parts.sumOf { it.weight }, 1e-9)
         assertEquals("Last night + 1 nights for your routine", b.basis)
         assertEquals(listOf("No sleep stages this night"), com.jcwear.coach.ui.sleepNotes(light))
@@ -102,7 +102,10 @@ class SleepScoreTest {
 
     @Test
     fun recoveryAndDailyParts() {
-        assertEquals(85, recoveryParts(63.0, 52.0).score) // 57.96 + 27.36
+        // SR2: against the days before; 63 ms / 52 bpm over a 50–62 ms, 52–54 bpm fortnight
+        val prior = List(10) { if (it % 2 == 0) 50.0 to 52.0 else 62.0 to 54.0 }
+        assertEquals(88, recoveryParts(63.0, 52.0, prior)!!.score)
+        assertEquals(null, recoveryParts(63.0, 52.0, prior.take(2)))
         assertEquals(76, dailyParts(80, 70, 78).score)
     }
 }

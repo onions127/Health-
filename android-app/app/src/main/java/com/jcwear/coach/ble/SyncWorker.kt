@@ -20,7 +20,7 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
-/** Phase 1d (D3/D21): background band sync every 30 min through the shared [SyncCoordinator]. */
+/** Phase 1d (D3/D21): background band sync at the chosen interval (30 min by default, or off) through the shared [SyncCoordinator]. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -66,12 +66,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // gives a measured p95, then set p95 + 30 s (keep under WorkManager's 10 min).
         private const val BUDGET_MS = 4 * 60_000L
 
-        /** Idempotent: an existing schedule is kept. */
-        fun schedule(context: Context) {
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        /**
+         * Schedules the sync at the chosen interval ([com.jcwear.coach.data.AppSettings.backgroundSyncMin]); 0 cancels it.
+         * At start an existing schedule is kept; [changed] (the user picked a new interval) replaces it.
+         */
+        fun schedule(context: Context, changed: Boolean = false) {
+            val wm = WorkManager.getInstance(context)
+            val min = com.jcwear.coach.data.AppSettings(context).backgroundSyncMin
+            if (min <= 0) { wm.cancelUniqueWork(WORK_NAME); return }
+            wm.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<SyncWorker>(30, TimeUnit.MINUTES).build()
+                if (changed) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<SyncWorker>(min.toLong(), TimeUnit.MINUTES).build()
             )
         }
     }

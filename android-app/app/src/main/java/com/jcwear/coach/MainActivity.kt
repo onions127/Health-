@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserInteraction() { super.onUserInteraction(); com.jcwear.coach.ui.sky.SkyRenderer.touched() }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readNightExtra(intent)
@@ -137,6 +139,8 @@ class MainActivity : ComponentActivity() {
         bedtimeOn.value = container.settings.bedtimeReminderEnabled
         latestBedtimeMfn.value = container.settings.latestBedtimeMfn
         readNightExtra(intent)
+        // PF2: the sky's setup (~0.8 s of shaders and textures) runs while the data loads, not after it
+        com.jcwear.coach.ui.sky.SkyRenderer.prewarm(applicationContext, 824, com.jcwear.coach.ui.sky.skyFrameH(this), 2f)
 
         setContent {
             HealthTheme {
