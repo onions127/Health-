@@ -158,6 +158,22 @@ fun syncPillText(state: SyncState, nowMs: Long): Pair<String, Boolean> = when (s
     } to true
 }
 
+/** The sync line under the battery in Today's header: a few characters, so the header still fits a 360 dp phone. */
+fun syncShortText(state: SyncState, nowMs: Long): String = when (state) {
+    SyncState.Idle -> "Not synced"
+    SyncState.Connecting, is SyncState.Syncing -> "Syncing…"
+    is SyncState.Failed -> "Sync failed"
+    is SyncState.Synced -> {
+        val min = (nowMs - state.at).coerceAtLeast(0) / 60_000
+        "Synced " + when {
+            min < 1 -> "now"
+            min < 60 -> "${min}m"
+            min < 48 * 60 -> "${min / 60}h"
+            else -> "${min / (24 * 60)}d"
+        }
+    }
+}
+
 /** One "Recent syncs" line from a SyncCoordinator event, e.g. "13 Nov 09:12 · OPEN · OK · 1240 rows · 48 s · backup OK". */
 fun recentSyncLine(e: org.json.JSONObject): String = listOfNotNull(
     java.time.Instant.ofEpochMilli(e.optLong("at")).atZone(java.time.ZoneId.systemDefault())

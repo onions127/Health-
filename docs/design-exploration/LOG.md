@@ -2150,3 +2150,8 @@ Open with the pick: what the answers do (shown beside the scores only, or a part
 - **PC (JVM, same data):** time parsing 137 → 13 ms, stitching 113 → 51 ms, `buildDaySeries` 313 → 88 ms; interpreter only (`-Xint`): 12.3 s → 1.8 s.
 - **S21, `series_load_ms`, cold starts, 214 days:** debug 2.1–2.4 s → 1.3–1.6 s; bench (R8, as installed) ~0.3 s (0.29–0.50) → ~0.15 s (0.13–0.39). Debug old → bench new: ~15x.
 - The phone now runs the bench build.
+
+## SY1 · Last sync on Today (2026-12-22, the user: "so i don't need to go into the settings")
+- **Added:** a line under the battery in Today's header, in the sky ink: "Synced now / 12m / 9h / 3d", "Syncing…", "Sync failed", "Not synced" (`syncShortText`). Short so the header should still fit a 360 dp phone; TalkBack reads the full text. The lip card (what went wrong, Retry) is unchanged. Not on past days.
+- **Checked:** the header on a 360 x 800 dp emulator with "Sync failed": one line, clear of the check's line and the cog.
+- **Not checked:** on the phone (none connected): the other states live, a done check's longer header line beside it, and the contrast over a real sky (the emulator drew none), at night above all (the header area `GlassRule` measures stops at x 262 then, so this line and the battery lie outside it).

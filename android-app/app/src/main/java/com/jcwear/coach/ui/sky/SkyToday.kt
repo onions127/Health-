@@ -87,6 +87,8 @@ internal fun BoxScope.SkyTodayPage(
     onOpenCheck: () -> Unit = {},
     /** The band's battery beside the cog (the user, 2026-12-04: the old design's icon and percent, on Today). */
     battery: Int? = null,
+    /** The last sync under the battery: the short text shown, and the full one for TalkBack. */
+    sync: Pair<String, String>? = null,
 ) {
     val m = remember(days, check, syncFailed, (hour * 4).toInt(), lookingBackFrom) { TodayModels.today(days, hour, check, syncFailed, lookingBackFrom = lookingBackFrom) }
     var explain by remember { mutableStateOf(false) }
@@ -133,7 +135,7 @@ internal fun BoxScope.SkyTodayPage(
             }
         }
     }
-    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck, onOpenSettings, battery)
+    Header(m, look, Modifier.padding(start = 20.dp, end = 20.dp, top = statusH + 4.dp), lookingBackFrom != null, onBackToToday, if (m.headerCheckDone) onOpenCheck else onStartCheck, onOpenSettings, battery, sync)
     if (explain) Explain(reading.notes, look, Modifier.padding(start = SkyShapes.Margin, end = SkyShapes.Margin, top = headerH + 8.dp)) { explain = false }
 }
 
@@ -142,7 +144,7 @@ internal fun BoxScope.SkyTodayPage(
 internal fun maxSkyText(fraction: Float, start: Dp): Dp = if (fraction >= 1f) Dp.Infinity else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * fraction - start
 
 @Composable
-private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit, battery: Int?) {
+private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: Boolean, onBackToToday: () -> Unit, onOpenCheck: () -> Unit, onOpenSettings: () -> Unit, battery: Int?, sync: Pair<String, String>?) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         // the check's line opens it: its result once done (MC2), else its start, also when a sync or illness card holds the lip
         val reopen = m.headerCheckDone && !past
@@ -158,7 +160,14 @@ private fun Header(m: TodayModel, look: SkyGlassLook, modifier: Modifier, past: 
             }
         }
         // Settings' cog top right (TD2, the user); a past day: back (BD4)
-        if (past) SkyButton("Back to today", onBackToToday) else { BandBattery(battery, look); GearButton(look, onOpenSettings) }
+        if (past) SkyButton("Back to today", onBackToToday) else {
+            Column(horizontalAlignment = Alignment.End) {
+                BandBattery(battery, look)
+                sync?.let { (short, full) -> Text(short, style = SkyType.Label, color = look.skyInk.primary, maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = full }) }
+            }
+            GearButton(look, onOpenSettings)
+        }
     }
 }
 

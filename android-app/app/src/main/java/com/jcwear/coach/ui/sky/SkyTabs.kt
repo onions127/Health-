@@ -60,6 +60,8 @@ fun SkyTabs(
     checkSheet: SkyCheckArgs? = null, onOpenCheck: () -> Unit = {},
     /** The band's battery, beside the cog on Today (the user, 2026-12-04). */
     battery: Int? = null,
+    /** The last sync under the battery: the short text shown, and the full one for TalkBack. */
+    sync: Pair<String, String>? = null,
     /** A night to open in the Sleep tab's times editor (the morning notification's Edit). */
     editNight: String? = null, onEditOpened: () -> Unit = {},
 ) {
@@ -92,7 +94,7 @@ fun SkyTabs(
             MainTab.SETTINGS -> settings?.let { SkySettingsPage(it, settingsScroll, frame, onRetrySync) }
             MainTab.TRENDS -> SkyTrendsPage(days, hour, trendsScroll, frame, onOpenMetric, { onSelectTab(MainTab.SLEEP) }, onOpenCalendar)
             else -> SkyTodayPage(days, body, check, syncFailed, hour, todayScroll, frame, onStartCheck, onRetrySync, onOpenMetric,
-                onOpenSettings = { onSelectTab(MainTab.SETTINGS) }, onOpenCheck = onOpenCheck, battery = battery)
+                onOpenSettings = { onSelectTab(MainTab.SETTINGS) }, onOpenCheck = onOpenCheck, battery = battery, sync = sync)
         }
         GlassNav(tab, look, onSelectTab, navH, gestureH, Modifier.align(Alignment.BottomCenter))
         if (calendarOpen) SkyCalendarSheet(days, look, navH, onOpenDay, onCloseCalendar)
