@@ -12,6 +12,7 @@ import android.opengl.EGLSurface
 import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.annotation.RequiresApi
@@ -103,7 +104,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     @Volatile private var glassSat = 1.6f
     @Volatile private var glassDirty = false
     @Volatile var onSample: ((com.jcwear.coach.domain.sky.GlassRule.Frame, Double) -> Unit)? = null
-    fun setScroll(css: Float) { if (css != scrollCss) { scrollCss = css; poke() } }
+    fun setScroll(css: Float) { if (css != scrollCss) { scrollCss = css; touched(); poke() } }
     private fun poke() = synchronized(wake) { wake.notifyAll() }
 
     // ---------------------------------------------------------------- GL plumbing
@@ -362,11 +363,27 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     /** One jittered frame into the four slices, blended into the running average (clouds still: the same uT for all 24). */
     private var k = 0
     private var sceneT = 40f
-    private fun accumulate() {
-        if (prm == null) return
-        frameUniforms(); for (i in 0..3) drawSlice(i, 0, slices[i].h)
-        k++; mipDirty = true
+    /**
+     * The next band of a live sky's frame k (PF8); true when it completes the frame. A whole frame is ~440 ms of GPU on the S21, and
+     * the page's own frames wait behind whatever is queued: sent whole, 24 of them froze the page for ~10 s. Each band waits for the
+     * GPU, then leaves it free for [LIVE_GAP] ms. The band height is kept per slice: a cloud row costs far more than a land row.
+     */
+    private fun accumulate(): Boolean {
+        if (prm == null) return false
+        if (bandI == 0 && bandY == 0) frameUniforms()
+        val i = bandI; val sh = slices[i].h; val hh = minOf(bandH[i], sh - bandY); val t = now()
+        drawSlice(i, bandY, bandY + hh)
+        val f = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0); GLES30.glClientWaitSync(f, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 2_000_000_000L); GLES30.glDeleteSync(f)
+        bandH[i] = nextBand(bandH[i], hh, ms(t), LIVE_BAND)
+        bandY += hh
+        if (bandY >= sh) { bandY = 0; bandI++ }
+        if (bandI < 4) { Thread.sleep(LIVE_GAP); return false }
+        bandI = 0; k++; mipDirty = true; return true
     }
+    private var bandI = 0; private var bandY = 0
+    private val bandH = IntArray(4) { 32 }
+    /** A live sky from its first frame. */
+    private fun restart() { k = 0; bandI = 0; bandY = 0; converged = false; driftT0 = 0L }
     /** Frame k's scene uniforms in both programs (the jitter differs per frame; the clouds hold still: the same uT for all 24). */
     private fun frameUniforms() {
         val o = prm ?: return
@@ -589,7 +606,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
                     // the same sky within ten minutes of the hour converged: keep it (a live re-render is ~8 s of full GPU)
                     // (BL1: a body sky changes a little every minute, fog and cloud building, so the same day counts as the same sky)
                     val keep = !playingBaked && liveIn?.let { (it.sky == i.sky || (day != null && liveSet == day.id)) && it.seed == i.seed && Math.abs(it.hour - i.hour) < 1.0 / 6 } == true
-                    if (!keep) { if (fade) snapshot(); prm = next; k = 0; converged = false; sceneT = 40f; driftT0 = 0L; liveIn = i; liveSet = day?.id; playingBaked = false
+                    if (!keep) { if (fade) snapshot(); prm = next; restart(); sceneT = 40f; liveIn = i; liveSet = day?.id; playingBaked = false
                         Log.i(TAG, "live: ${if (day?.bakeable(i.hour) == false) "activity builds cloud" else "no bake"} at ${i.hour} (${dir.name})") }
                 }
             }
@@ -599,8 +616,9 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             if (wb != null) {
                 if (bakedStep(wb)) { frame(sc, withGlass = true); lastScroll = sc; last = now(); maybeSample(sc); continue }
                 if (!converged) { Thread.sleep(4); continue }                // loading, and nothing on screen yet
-            } else if (k < 24) {
-                accumulate()
+            } else if (k < 24 && !((k > 0 || trn != null) && SystemClock.uptimeMillis() - touchedAt < TOUCH_HOLD)) {
+                // PF8: while the page is touched or scrolling the sky on screen holds at the frames it has, drawn as a finished one below
+                if (!accumulate()) continue
                 frame(sc, withGlass = true); lastScroll = sc; last = now()
                 if (k == 2) maybeSample(sc, early = true)
                 if (k == 24) { converged = true; driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }; Log.i(TAG, "converged"); maybeSample(sc) }
@@ -637,7 +655,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             pending = null
             val got = try { p.get() } catch (e: Exception) {
                 Log.e(TAG, "baked sky failed to load; live instead", e)
-                want = null; playingBaked = false; liveIn = input; k = 0; converged = false; driftT0 = 0L
+                want = null; playingBaked = false; liveIn = input; restart()
                 return false
             }
             val t = now()
@@ -766,6 +784,11 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             val r = warm; warm = null
             if (r != null && (r.W != w || r.H != h || r.dpr != dpr)) { Log.i(TAG, "warm renderer ${r.W}x${r.H} unused (page ${w}x$h)"); r.stop(); null } else r
         }
+        /** PF8: the page was touched or scrolled: a live sky still converging leaves it the GPU for [TOUCH_HOLD] ms. */
+        fun touched() { touchedAt = SystemClock.uptimeMillis() }
+        @Volatile private var touchedAt = 0L
+        private const val TOUCH_HOLD = 500L
+        private const val LIVE_BAND = 12.0; private const val LIVE_GAP = 4L   // ms of GPU per band, ms free after it
         private const val TAG = "SkyRenderer"
         /** Sky pages on screen now: a bake holds while any is (RP3: baking beside the visible sky left 12-31% of its frames janky). */
         @Volatile var visiblePages = 0; private set
@@ -796,3 +819,8 @@ void main(){ vec2 uv = gl_FragCoord.xy/uDst; vec3 c = mix(texture(uSrc, uv).rgb,
   o = vec4(clamp(m*c, 0., 1.), 1.); }"""
     }
 }
+
+/** PF8: the next band's height, from [drawn] rows that took [ms]: about [budget] ms of GPU, at most double, never under 8 rows. A
+ *  slice's last band is cut short ([drawn] < [height]) and says little about the cost: the height is kept. */
+internal fun nextBand(height: Int, drawn: Int, ms: Double, budget: Double): Int =
+    if (drawn < height) height else Math.round(drawn * budget / maxOf(ms, .25)).toInt().coerceIn(8, maxOf(8, height * 2))

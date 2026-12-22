@@ -2155,3 +2155,11 @@ Open with the pick: what the answers do (shown beside the scores only, or a part
 - **Added:** a line under the battery in Today's header, in the sky ink: "Synced now / 12m / 9h / 3d", "Syncing…", "Sync failed", "Not synced" (`syncShortText`). Short so the header should still fit a 360 dp phone; TalkBack reads the full text. The lip card (what went wrong, Retry) is unchanged. Not on past days.
 - **Checked:** the header on a 360 x 800 dp emulator with "Sync failed": one line, clear of the check's line and the cog.
 - **Not checked:** on the phone (none connected): the other states live, a done check's longer header line beside it, and the contrast over a real sky (the emulator drew none), at night above all (the header area `GlassRule` measures stops at x 262 then, so this line and the battery lie outside it).
+
+## PF8 · A live sky no longer freezes the page (2026-12-22, performance; the user: "sluggish after midnight and in the morning")
+- **Cause:** a new day (after midnight), new sleep data or a check-in answer that changes the day's sky has no bakes, so the sky renders live. Each of its 24 frames went to the GPU whole (~440 ms on the S21) and the page's frames waited behind them: ~10.5 s frozen, twice on the morning of 22 Dec (at open, and again when the day's body changed 12 s later).
+- **Changed** (`SkyRenderer`, `MainActivity`): a live frame is drawn in bands of ~12 ms of GPU with 4 ms free after each (as the bakes are, RP3); while the page is touched or scrolling, and for 500 ms after, the sky holds at the frames it has. Same samples and same finished picture.
+- **Measured (S21, bench build, cold start with no bake, the same 12 swipes in the first seconds, 3 runs):** page frames drawn 12-15 -> 202-204; p50 850 -> 14-18 ms, p90 900-1300 -> 26-27 ms; janky 83-93% -> 6.4-9.4% (a finished sky: 5.3-7.9%). Sky complete, untouched: 10.4 -> 13.1-13.6 s; with the swipes ~18 s.
+- 217 unit tests pass (new `LiveBandTest`: a slice's short last band crashed the first version on the phone).
+- **Not changed:** the bakes are still rarely ready in the morning. The night bake needs the charger and an idle phone (22 Dec: not charged overnight), and it bakes from the body last shown, so a new night's data usually asks for another set.
+- **Not checked:** the night sky, and the fade to a changed sky while the page is open (same code path).

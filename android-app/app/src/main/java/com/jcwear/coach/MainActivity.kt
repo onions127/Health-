@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserInteraction() { super.onUserInteraction(); com.jcwear.coach.ui.sky.SkyRenderer.touched() }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readNightExtra(intent)
