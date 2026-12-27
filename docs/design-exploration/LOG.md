@@ -2163,3 +2163,14 @@ Open with the pick: what the answers do (shown beside the scores only, or a part
 - 217 unit tests pass (new `LiveBandTest`: a slice's short last band crashed the first version on the phone).
 - **Not changed:** the bakes are still rarely ready in the morning. The night bake needs the charger and an idle phone (22 Dec: not charged overnight), and it bakes from the body last shown, so a new night's data usually asks for another set.
 - **Not checked:** the night sky, and the fade to a changed sky while the page is open (same code path).
+
+## PF9 · A new sky is drawn out of sight (2026-12-22, performance; the user on PF8: "way too noticeable for the end user")
+- **What showed:** a dark page with dark text before the sky's first frame, then the clouds sharpening for ~13 s with the live layer at ~2 fps, and stopped while scrolling.
+- **Changed:**
+  - `SkyRenderer`: a live sky is drawn into slices of its own while a finished sky stays on screen with its live layer, tilt and scroll; complete, it fades in (X1). ~135 MB more textures while it lasts; no room for them: PF8's way.
+  - **Stand-in:** at open with no bake for today's sky, the newest baked set on the phone that has this hour is shown (another day's clouds, this hour's light). `SkyBakes.prune` keeps the fullest other set until the day's own 16 keyframes are in. It is read from disk while the data loads.
+  - **Baked before opening:** a background sync settles the body and asks for its bake (screen off, battery not low); until the app is opened that day only the next 4 hours' keyframes (~10-14 s each). Each request replaces a waiting one: "screen on" retries waited 5 min longer each time.
+  - `SkyHost`: the loading screen's dark covers the page until the sky's first frame, then fades in 250 ms.
+- **Measured (S21, bench, cold start, stand-in):** data loaded -> sky on screen 0.28 s, finished from its first frame. The same 12 swipes at once, 3 runs: 201-206 page frames, 5.4-7.8% janky, p50 13-17 ms, p90 24-29 ms (a finished sky: 5.3-7.9%). New sky ready after ~15 s untouched (debug build), 19-20 s with the swipes. Screen recording, sky area, 6-45 s after opening: no frame differs from the one 0.1 s before by more than 0.49 of 255, the swap included (stand-in and new sky were the same formation).
+- 220 unit tests pass (new `SkyStandInTest`).
+- **Not checked:** a real night and morning; the bake after a background sync; a stand-in that looks different from the day's sky (a visible, intended 1.8 s fade). **Still as PF8:** the first ever open, or after a change of frame size, has no set to stand in.

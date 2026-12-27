@@ -4,6 +4,8 @@ import android.graphics.PixelFormat
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.CompositionLocalProvider
@@ -123,7 +125,7 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
     // the day's body: the first shown today, kept through later syncs that only nudge it (SkyBakes.settle)
     val day = remember(body) { com.jcwear.coach.domain.sky.DaySky(SkyBakes.settle(ctx, body, LocalDate.now().toEpochDay().toInt())) }
     LaunchedEffect(day.id) {
-        SkyBakes.remember(ctx, renderer.W, renderer.H)
+        SkyBakes.remember(ctx, renderer.W, renderer.H, LocalDate.now().toEpochDay().toInt())
         SkyBakeWorker.bakeNow(ctx.applicationContext); SkyBakeWorker.scheduleNightly(ctx.applicationContext)
         while (true) {
             val date = LocalDate.now()
@@ -133,6 +135,12 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
         }
     }
     LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { renderer.setScroll(it * 412f / glass.rootSize.width.coerceAtLeast(1)) } }
+    // PF9: the loading screen's dark stays over the page until the sky is behind it, then fades (1.5 s at most, if the sky fails)
+    val cover = remember { androidx.compose.animation.core.Animatable(if (renderer.firstFrame.isCompleted) 0f else 1f) }
+    LaunchedEffect(renderer) {
+        kotlinx.coroutines.withTimeoutOrNull(1500) { renderer.firstFrame.await() }
+        cover.animateTo(0f, androidx.compose.animation.core.tween(250))
+    }
     val life = LocalLifecycleOwner.current
     DisposableEffect(life) {
         val o = LifecycleEventObserver { _, e ->
@@ -155,6 +163,7 @@ private fun SkyPage(body: com.jcwear.coach.domain.sky.BodyInputs, scroll: Scroll
         } }, Modifier.fillMaxSize())
         EdgeToEdge(glass.look.night)
         content(pageH)
+        if (cover.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover.value }.background(com.jcwear.coach.ui.HealthColors.BgDeep))
     }
     }
 }

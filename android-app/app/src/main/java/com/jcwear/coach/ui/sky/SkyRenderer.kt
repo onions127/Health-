@@ -66,12 +66,15 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     @Volatile var converged = false; private set
     @Volatile var lastError: String? = null; private set
 
+    /** The sky is on the surface (PF9: the page stays covered until then, or its text sat on black). */
+    val firstFrame = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     /** Showing baked layers (true) or the live render (false); for the page's notes and tests. */
     @Volatile var playingBaked = false; private set
 
     fun start(out: Surface) { shown(true); if (warmed) setSurface(out) else h.post { try { init(out); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
     /** PF2: set up without a surface (shaders, noise, targets) while the app loads its data; [start] then only hands the surface over. */
-    private fun warm() { warmed = true; h.post { try { init(null); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
+    private fun warm() { warmed = true; h.post { try { preload(); init(null); loop() } catch (t: Throwable) { lastError = t.message ?: t.toString(); Log.e(TAG, "sky renderer failed", t) } } }
     @Volatile private var warmed = false
     fun stop() { shown(false); running = false; poke(); h.post { release() }; thread.quitSafely(); loader.shutdownNow() }
     fun pause() { shown(false); paused = true; Log.i(TAG, "frames: ${frames[0]} full, ${frames[1]} band; tilt reached x %.2f y %.2f".format(tiltMax[0], tiltMax[1])) }
@@ -295,8 +298,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         // the scene's samplers: noise 0-2, trees 15 (as the prototype)
         listOf(pSky, pLand).forEach { p -> GLES30.glUseProgram(p); u1i(p, "uShape", 0); u1i(p, "uDetail", 1); u1i(p, "uWeather", 2); u1i(p, "uTreeTex", 15) }
         margin = Math.ceil(28.0 * dpr).toInt()
-        val sw = W + 2 * margin; val sh = H + 2 * margin
-        slices = (0..3).map { target(sw + if (it == 1) E else 0, sh, if (it >= 2) "mat" else "pad", mips = it != 1) }
+        slices = newSlices()
         acc = target(W, H); val q = { n: Int -> intArrayOf(maxOf(1, (W + n - 1) / n), maxOf(1, (H + n - 1) / n)) }
         a = target(q(4)[0], q(4)[1]); b = target(q(4)[0], q(4)[1]); c = target(q(16)[0], q(16)[1]); d = target(q(16)[0], q(16)[1]); r = target(q(4)[0], q(4)[1])
         fin = target(W, H, null, "u8"); old = target(W, H, null, "u8")
@@ -371,6 +373,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     private fun accumulate(): Boolean {
         if (prm == null) return false
         if (bandI == 0 && bandY == 0) frameUniforms()
+        if (fence != 0L) { GLES30.glClientWaitSync(fence, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 100_000_000L); GLES30.glDeleteSync(fence); fence = 0L }   // not the last page frame's time
         val i = bandI; val sh = slices[i].h; val hh = minOf(bandH[i], sh - bandY); val t = now()
         drawSlice(i, bandY, bandY + hh)
         val f = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0); GLES30.glClientWaitSync(f, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 2_000_000_000L); GLES30.glDeleteSync(f)
@@ -382,11 +385,29 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     }
     private var bandI = 0; private var bandY = 0
     private val bandH = IntArray(4) { 32 }
-    /** A live sky from its first frame. */
-    private fun restart() { k = 0; bandI = 0; bandY = 0; converged = false; driftT0 = 0L }
+    /** A live sky from its first frame, on screen as it sharpens: only when there is no finished sky to show (PF9). */
+    private fun restart() { dropBack(); k = 0; bandI = 0; bandY = 0; converged = false; driftT0 = 0L }
+
+    // PF9: a live sky is drawn out of sight, into slices of its own, while a finished sky stays on screen (the one showing, or at
+    // open a baked stand-in for this hour); complete, it takes its place with the X1 fade. ~135 MB of textures while it lasts.
+    private var back: List<Tgt>? = null; private var backPrm: SceneParams.Out? = null
+    /** Starts [next] out of sight; false when the GPU has no room for it. */
+    private fun build(next: SceneParams.Out): Boolean {
+        if (back == null) back = try { while (GLES30.glGetError() != GLES30.GL_NO_ERROR) Unit
+            newSlices().also { check(GLES30.glGetError() == GLES30.GL_NO_ERROR) { "no room" } } } catch (e: IllegalStateException) { Log.w(TAG, "no second set of slices", e); return false }
+        backPrm = next; k = 0; bandI = 0; bandY = 0; return true
+    }
+    private fun dropBack() { back?.forEach { free(it) }; back = null; backPrm = null }
+    private fun free(x: Tgt) { GLES30.glDeleteFramebuffers(1, intArrayOf(x.f), 0); GLES30.glDeleteTextures(2, intArrayOf(x.t, x.m), 0) }
+    /** The sky drawn out of sight is complete: it takes the screen, the old one fading out over it. */
+    private fun swap() {
+        snapshot(); val was = slices; slices = back!!; prm = backPrm; back = null; backPrm = null; was.forEach { free(it) }
+        mipDirty = true; driftT0 = now(); sampleWanted = true; trn?.t0 = now(); Log.i(TAG, "converged out of sight: fading in")
+    }
+    private fun newSlices() = (0..3).map { target(W + 2 * margin + if (it == 1) E else 0, H + 2 * margin, if (it >= 2) "mat" else "pad", mips = it != 1) }
     /** Frame k's scene uniforms in both programs (the jitter differs per frame; the clouds hold still: the same uT for all 24). */
     private fun frameUniforms() {
-        val o = prm ?: return
+        val o = backPrm ?: prm ?: return
         val off = if (k == 0) floatArrayOf(0f, 0f) else floatArrayOf(Math.random().toFloat() - .5f, Math.random().toFloat() - .5f)
         listOf(pSky, pLand).forEach { p ->
             apply(p, o.scene, o.ints)
@@ -396,7 +417,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
     }
     /** Rows y0 until y1 of slice i, blended into the running average at frame k. */
     private fun drawSlice(i: Int, y0: Int, y1: Int) {
-        val x = slices[i]; val p = if (i < 2) pSky else pLand
+        val x = (back ?: slices)[i]; val p = if (i < 2) pSky else pLand
         if (k == 0) GLES30.glDisable(GLES30.GL_BLEND) else { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendColor(0f, 0f, 0f, 1f / (k + 1)); GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA) }
         GLES30.glUseProgram(p); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, x.f); GLES30.glViewport(0, 0, x.w, x.h); u1(p, "uSlice", i.toFloat())
         val part = y0 > 0 || y1 < x.h
@@ -526,6 +547,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
         }
         EGL14.eglSwapBuffers(dpy, sceneSurf)
         if (withGlass && glassReader != null) glass(t)
+        firstFrame.complete(Unit)
         EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
     }
 
@@ -600,13 +622,18 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
                 // cumulus the bakes do not have, so it renders live
                 if (halfFloat && SkyBakes.has(dir, a) && SkyBakes.has(dir, b) && day?.bakeable(i.hour) != false) {
                     if (fade) snapshot()
-                    prm = next; want = Want(dir, a, b, w.toFloat()); playingBaked = true; liveIn = null; liveSet = null
+                    dropBack(); prm = next; want = Want(dir, a, b, w.toFloat()); playingBaked = true; liveIn = null; liveSet = null
                 } else {
-                    want = null
                     // the same sky within ten minutes of the hour converged: keep it (a live re-render is ~8 s of full GPU)
                     // (BL1: a body sky changes a little every minute, fog and cloud building, so the same day counts as the same sky)
                     val keep = !playingBaked && liveIn?.let { (it.sky == i.sky || (day != null && liveSet == day.id)) && it.seed == i.seed && Math.abs(it.hour - i.hour) < 1.0 / 6 } == true
-                    if (!keep) { if (fade) snapshot(); prm = next; restart(); sceneT = 40f; liveIn = i; liveSet = day?.id; playingBaked = false
+                    if (!keep) {
+                        want = null; sceneT = 40f; liveIn = i; liveSet = day?.id; playingBaked = false
+                        val s = if (converged || !halfFloat) null else SkyBakes.standIn(ctx, W, H, i.hour)
+                        if ((converged || s != null) && build(next)) {
+                            if (s != null) { Log.i(TAG, "stand-in: ${s.dir.name}"); want = Want(s.dir, a, b, w.toFloat())
+                                prm = SceneParams.build(i.copy(sky = com.jcwear.coach.domain.sky.DaySky(s.body).bakeSky(i.hour), seed = s.day, dpr = dpr.toDouble(), w = W, h = H, live = live, scroll = 0.0)) }
+                        } else { if (fade) snapshot(); prm = next; restart() }
                         Log.i(TAG, "live: ${if (day?.bakeable(i.hour) == false) "activity builds cloud" else "no bake"} at ${i.hour} (${dir.name})") }
                 }
             }
@@ -616,7 +643,11 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             if (wb != null) {
                 if (bakedStep(wb)) { frame(sc, withGlass = true); lastScroll = sc; last = now(); maybeSample(sc); continue }
                 if (!converged) { Thread.sleep(4); continue }                // loading, and nothing on screen yet
-            } else if (k < 24 && !((k > 0 || trn != null) && SystemClock.uptimeMillis() - touchedAt < TOUCH_HOLD)) {
+            }
+            val busy = SystemClock.uptimeMillis() - touchedAt < TOUCH_HOLD
+            val building = wb == null && backPrm != null && !busy && trn == null
+            if (building) { if (k < 24) accumulate() else swap() }
+            else if (wb == null && backPrm == null && k < 24 && !(busy && (k > 0 || trn != null))) {
                 // PF8: while the page is touched or scrolling the sky on screen holds at the frames it has, drawn as a finished one below
                 if (!accumulate()) continue
                 frame(sc, withGlass = true); lastScroll = sc; last = now()
@@ -627,7 +658,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             val fading = trn?.let { it.t0 != 0L } == true                    // a fade runs at the display's rate
             val due = (live && ms(last) >= 1000.0 / 30) || fading
             val glassNow = glassDirty; glassDirty = false
-            if (!moved && !due && !glassNow) { maybeSample(sc); if (live) Thread.sleep(2) else idle(); continue }
+            if (!moved && !due && !glassNow) { maybeSample(sc); if (building) Unit else if (live) Thread.sleep(2) else idle(); continue }
             // at rest the cards sit on the flat page (T8): their backdrop only changes while the page scrolls. A scroll between the
             // live layer's full frames re-composites the scroll band only (RP2); `last` times the full frames
             val band = mode == 1 && !due
@@ -655,7 +686,7 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             pending = null
             val got = try { p.get() } catch (e: Exception) {
                 Log.e(TAG, "baked sky failed to load; live instead", e)
-                want = null; playingBaked = false; liveIn = input; restart()
+                want = null; playingBaked = false; liveIn = input; backPrm?.let { prm = it }; restart()
                 return false
             }
             val t = now()
@@ -664,21 +695,27 @@ class SkyRenderer(private val ctx: Context, val W: Int, val H: Int, private val 
             return false
         }
         val need = listOf(wb.a, wb.b).distinct().filter { rk(wb.dir, it) !in resident }
-        if (need.isNotEmpty()) {
-            val t = now(); val dir = wb.dir
-            pending = loader.submit<Map<String, List<SkyBakes.Image>>> {
-                need.associate { hr -> rk(dir, hr) to (0..3).flatMap { i -> listOf(SkyBakes.read(SkyBakes.file(dir, hr, i, false)), SkyBakes.read(SkyBakes.file(dir, hr, i, true))) } }
-                    .also { Log.i(TAG, "baked: read $need in ${"%.0f".format(ms(t))} ms") }
-            }
-            return false
-        }
+        if (need.isNotEmpty()) { read(wb.dir, need); return false }
         val keepN = setOf(rk(wb.dir, wb.a), rk(wb.dir, wb.b))
         resident.keys.filter { it !in keepN }.forEach { n -> resident.remove(n)?.let { GLES30.glDeleteTextures(8, it, 0) } }
         decode(resident.getValue(rk(wb.dir, wb.a)), resident.getValue(rk(wb.dir, wb.b)), wb.w)
-        want = null; k = 24
+        want = null; if (backPrm == null) k = 24   // else a stand-in: today's sky is still to be drawn, out of sight
         if (!converged) Log.i(TAG, "baked: showing ${wb.a}-${wb.b} at ${"%.3f".format(wb.w)} (${wb.dir.name})")
         converged = true; if (driftT0 == 0L) driftT0 = now(); trn?.let { if (it.t0 == 0L) it.t0 = now() }
         return true
+    }
+    private fun read(dir: File, hours: List<Double>) {
+        val t = now()
+        pending = loader.submit<Map<String, List<SkyBakes.Image>>> {
+            hours.associate { hr -> rk(dir, hr) to (0..3).flatMap { i -> listOf(SkyBakes.read(SkyBakes.file(dir, hr, i, false)), SkyBakes.read(SkyBakes.file(dir, hr, i, true))) } }
+                .also { Log.i(TAG, "baked: read $hours in ${"%.0f".format(ms(t))} ms") }
+        }
+    }
+    /** PF9: at app open, the likely sky's keyframes are read while the data loads; a wrong guess only costs the read. */
+    private fun preload() {
+        val t = java.time.LocalTime.now(); val hour = t.hour + t.minute / 60.0
+        val s = SkyBakes.standIn(ctx, W, H, hour) ?: return; val (a, b, _) = SceneParams.bracket(hour)
+        read(s.dir, listOf(a, b).distinct())
     }
     private fun upload(im: SkyBakes.Image): Int {
         val t = IntArray(1); GLES30.glGenTextures(1, t, 0); GLES30.glActiveTexture(GLES30.GL_TEXTURE6); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])

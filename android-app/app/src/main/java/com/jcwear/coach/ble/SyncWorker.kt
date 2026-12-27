@@ -12,9 +12,12 @@ import com.jcwear.coach.AppContainer
 import com.jcwear.coach.HealthApp
 import com.jcwear.coach.domain.DailySeriesRepository
 import com.jcwear.coach.domain.SleepAndReadinessEngine
+import com.jcwear.coach.domain.TodayModels
 import com.jcwear.coach.notify.BedtimeReminder
 import com.jcwear.coach.notify.MorningNotifier
 import com.jcwear.coach.notify.Notifications
+import com.jcwear.coach.ui.sky.SkyBakeWorker
+import com.jcwear.coach.ui.sky.SkyBakes
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -29,7 +32,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val state = withTimeoutOrNull(BUDGET_MS) { runCatching { c.syncCoordinator.sync("BACKGROUND").await() }.getOrNull() }
         if (state == null) Log.w(TAG, "Background sync failed or exceeded ${BUDGET_MS / 1000} s")
         try {
-            c.syncCoordinator.annotateLatest("morning", morningNotify(c, state is SyncState.Synced))
+            val now = LocalDateTime.now()
+            val days = if (state is SyncState.Synced) DailySeriesRepository(c.database).load(now.toLocalDate(), c.settings.heightCm, c.settings.weightKg) else emptyList()
+            c.syncCoordinator.annotateLatest("morning", morningNotify(c, state is SyncState.Synced, now, days.lastOrNull()))
+            if (days.isNotEmpty()) {   // PF9: the new data's sky is baked before the app is opened
+                SkyBakes.settle(applicationContext, TodayModels.bodyInputs(days), now.toLocalDate().toEpochDay().toInt())
+                SkyBakeWorker.bakeNow(applicationContext)
+            }
             BedtimeReminder.plan(applicationContext) // also restores the alarm after a reboot
         } catch (e: SQLiteException) {
             Log.w(TAG, "Notifiers couldn't read the DB", e)
@@ -38,11 +47,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     /** Posts the morning summary when due; returns "notified" or "skipped: <code>" for Recent syncs. */
-    private fun morningNotify(c: AppContainer, syncOk: Boolean): String {
-        val now = LocalDateTime.now()
-        val today = if (syncOk) {
-            DailySeriesRepository(c.database).load(now.toLocalDate(), c.settings.heightCm, c.settings.weightKg).lastOrNull()
-        } else null
+    private fun morningNotify(c: AppContainer, syncOk: Boolean, now: LocalDateTime, today: com.jcwear.coach.domain.DayMetrics?): String {
         val bandEnd = today?.sleep?.bandEndTime
         val lastBlockEpochs = bandEnd?.let { end ->
             c.database.getAllSleepBlocks().filter { it.unitMinutes == 1 }.lastOrNull { b ->
